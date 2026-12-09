@@ -1,6 +1,6 @@
 /**
  * A small Safe client for Elysium, where the Safe web app does not run. The Safe contracts
- * themselves (v1.3.0 and v1.4.1) are deployed on Elysium at their usual addresses, so this only
+ * themselves (v1.3.0 to v1.5.0) are deployed on Elysium at their usual addresses, so this only
  * builds transactions, collects owner signatures (EIP-712, passed around in a link) and executes.
  * Nothing is stored on a server: the link carries the proposal and the signatures.
  */
@@ -27,8 +27,9 @@ import {
 } from "viem";
 import { ELYSIUM, HYPEREVM } from "./config";
 
-/** Official Safe proxy factories (v1.4.1, v1.3.0, v1.3.0 eip155). All three exist on Elysium. */
+/** Official Safe proxy factories (v1.5.0, v1.4.1, v1.3.0, v1.3.0 eip155). All exist on Elysium. */
 export const SAFE_FACTORIES = [
+  "0x14F2982D601c9458F93bd70B218933A6f8165e7b",
   "0x4e1DCf7AD4e460CfD30791CCC4F9c8a4f820ec67",
   "0xa6B71E26C5e0845f74c812102Ca7114b6a896AB2",
   "0xC22834581EbC8527d974F8a1c97E1bEA4EF910BC",
@@ -126,7 +127,7 @@ export function newDeployment(owners: Address[], threshold: number, saltNonce: b
     functionName: "setup",
     args: [owners, BigInt(threshold), zeroAddress, "0x", FALLBACK_141, zeroAddress, 0n, zeroAddress],
   });
-  return { factory: SAFE_FACTORIES[0], singleton: SAFE_L2_141, initializer, saltNonce, owners, threshold, needs: [FALLBACK_141] };
+  return { factory: "0x4e1DCf7AD4e460CfD30791CCC4F9c8a4f820ec67", singleton: SAFE_L2_141, initializer, saltNonce, owners, threshold, needs: [FALLBACK_141] };
 }
 
 /** The address the factory would create on Elysium, from a dry run. Also checks every contract it needs exists there. */

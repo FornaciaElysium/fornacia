@@ -72,10 +72,10 @@ function useElysiumWallet() {
 
 // ------------------------------------------------------------------ deploy
 
-function Deploy({ target, onDone }: { target: Address; onDone: () => void }) {
+function Deploy({ target, onDone, initialTx = "" }: { target: Address; onDone: () => void; initialTx?: string }) {
   const { ready } = useElysiumWallet();
   const [mode, setMode] = useState<"copy" | "new">("copy");
-  const [txHash, setTxHash] = useState("");
+  const [txHash, setTxHash] = useState(initialTx);
   const [owners, setOwners] = useState("");
   const [threshold, setThreshold] = useState("2");
   const [salt, setSalt] = useState("0");
@@ -437,8 +437,10 @@ function ProposalView({ p, owners, threshold, current, onChange, onDone }: { p: 
 // ------------------------------------------------------------------ page
 
 export default function SafePage() {
+  // ?safe=0x…&copy=0x… opens straight on a Safe and its HyperEVM creation (a link we can hand to owners)
+  const [query] = useState(() => new URLSearchParams(window.location.search));
   const [proposal, setProposal] = useState<Proposal | null>(() => readProposal(window.location.hash));
-  const [addr, setAddr] = useState(() => proposal?.safe ?? localStorage.getItem(SAFE_KEY) ?? "");
+  const [addr, setAddr] = useState(() => proposal?.safe ?? query.get("safe") ?? localStorage.getItem(SAFE_KEY) ?? "");
   const safe = isAddress(addr.trim()) ? getAddress(addr.trim()) : null;
   const info = useQuery({ queryKey: ["safe", safe], queryFn: () => readSafe(elysiumClient, safe!), enabled: !!safe });
 
@@ -483,7 +485,7 @@ export default function SafePage() {
           )}
         </Card>
 
-        {safe && i && !i.deployed && <Deploy target={safe} onDone={() => info.refetch()} />}
+        {safe && i && !i.deployed && <Deploy target={safe} onDone={() => info.refetch()} initialTx={query.get("copy") ?? ""} />}
         {i?.deployed && proposal && (
           <ProposalView p={proposal} owners={i.owners} threshold={i.threshold} current={i.nonce} onChange={update} onDone={() => info.refetch()} />
         )}
