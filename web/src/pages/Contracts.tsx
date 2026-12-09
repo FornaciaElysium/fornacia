@@ -9,7 +9,7 @@ const ROLE: Record<string, string> = {
   "UsageReceipts.sol": "One write-once Merkle root per hour of billed jobs. Anyone can verify a receipt against it.",
   "PriceOracle.sol":
     "Prices pushed from Hyperliquid into a ring buffer. Reads the lower of spot and time-weighted price, and rejects stale or jumpy updates.",
-  "FeeSplitter.sol": "Receives the Montra creator fees and splits them between the holder contract and the treasury at fixed shares.",
+  "FeeSplitter.sol": "Deployed but not in use: the Montra creator fees stay with the creator wallet. It can split such fees between the holder contract and the treasury at fixed shares.",
   "HolderEarn.sol":
     "Pays HYPE to holders from cumulative Merkle roots. A root must be fully funded and waits a delay before it can be claimed, so it can be vetoed.",
   "TokenStaking.sol": "Locks tokens for tiers and API perks. No owner. Unstaking waits a fixed cooldown set at deploy; exits never depend on reward calls.",

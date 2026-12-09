@@ -507,30 +507,30 @@ export const ROAD: { n: number; title: string; status: "live" | "soon" | "planne
   {
     n: 2,
     title: `$${BRAND.ticker} strikes on Montra`,
-    status: "soon",
-    when: "At launch",
+    status: "live",
+    when: "Live now",
     items: [`Fair launch of $${BRAND.ticker} on Montra`, `Pay in $${BRAND.ticker} for +25% credit`, "Hourly burn of tokens behind used credit", "Holder tiers: free daily output, priority, higher limits"],
   },
   {
     n: 3,
     title: "The GPU halls open",
-    status: "planned",
-    when: "Next",
+    status: "live",
+    when: "Live now",
     items: ["Hourly machines from RTX 3090 to B200", "PyTorch image with Jupyter and SSH", "Billed by the minute from your credit"],
   },
   {
     n: 4,
     title: "Staking, burns and seals",
-    status: "planned",
-    when: "Next",
-    items: ["Stake for extra compute credit", "Buyback and burn from the treasury", "Hourly onchain receipts for every billed job", "Public ledger counters", "Holder fee share, if legal review allows"],
+    status: "live",
+    when: "Live now",
+    items: ["Stake for extra compute credit", "Buyback and burn from the treasury", "Hourly onchain receipts for every billed job", "Holder payouts in HYPE from the treasury"],
   },
   {
     n: 5,
     title: "More furnaces",
     status: "planned",
     when: "Later",
-    items: ["More open models and longer video", "Larger GPU classes as demand shows on the ledger"],
+    items: ["More open models and longer video", "Larger GPU classes as demand shows on the ledger", "Public ledger counters", "External audit of the contracts"],
   },
 ];
 

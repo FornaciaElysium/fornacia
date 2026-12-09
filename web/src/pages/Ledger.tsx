@@ -18,7 +18,7 @@ export default function Ledger() {
     { k: "UsageReceipts", v: c.receipts, note: "Hourly Merkle roots of billed jobs" },
     { k: "BuybackBurner", v: c.buybackBurner, note: "Buys and burns with treasury HYPE" },
     { k: "TokenStaking", v: c.staking, note: "Ranks and compute credit" },
-    { k: "HolderEarn", v: c.holderEarn, note: "Holder fee share, under legal review" },
+    { k: "HolderEarn", v: c.holderEarn, note: "Holder payouts in HYPE" },
   ];
   return (
     <>

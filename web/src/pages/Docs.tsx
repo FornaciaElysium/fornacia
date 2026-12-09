@@ -293,7 +293,7 @@ const CONTRACTS: [string, string][] = [
   ["UsageReceipts", "Write-once hourly Merkle roots of every billed job. Anyone can prove a job was billed with verifyReceipt."],
   ["PriceOracle", "Push oracle for HYPE and $" + T + " prices (from Hyperliquid), with staleness and per-update deviation limits and a TWAP. Deposits are priced at the lower of spot and TWAP."],
   ["TokenStaking", "Stake $" + T + " for tier and stake credit. No owner. Unstaking waits a fixed cooldown set at deploy (1 to 30 days)."],
-  ["FeeSplitter", "Receives Montra creator fees and splits HYPE between HolderEarn and the treasury at fixed shares."],
+  ["FeeSplitter", "Deployed, not in use: Montra creator fees stay with the creator wallet."],
   ["HolderEarn", "Pays HYPE to holders by cumulative Merkle roots. Each root is fully funded and waits a delay so the owner can veto it."],
   ["BuybackBurner", "Buys $" + T + " on its Montra pool with treasury HYPE and burns all of it in the same transaction, only near the oracle's TWAP, within per-call and daily limits."],
 ];
@@ -734,7 +734,7 @@ DELETE /v1/pods/:id → stop it; billing stops with it`}
             <List
               items={[
                 "Stake credit: each day, a share of the previous day's paid revenue (within daily limits) becomes compute credit for stakers, by stake. It is spent first, piles up for at most 7 days, and is never cash.",
-                "Holder payouts (Earn): Montra creator fees flow through FeeSplitter; the HYPE share for holders is split by 24-hour-lowest holding and claimed with a Merkle proof.",
+                "Holder payouts (Earn): the treasury adds HYPE to HolderEarn; it is split by 24-hour-lowest holding and claimed with a Merkle proof from the Account page.",
                 `Buyback and burn: HYPE set aside from profit buys $${T} on its pool in small pieces, only near the oracle's average price, and burns all of it.`,
                 "These three go live only after an external audit.",
               ]}

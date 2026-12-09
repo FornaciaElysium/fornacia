@@ -509,8 +509,7 @@ export default function SafePage() {
             Close this proposal and start another
           </Button>
         )}
-        {i?.deployed && !proposal && safe && <Builder safe={safe} nonce={i.nonce} onCreate={update} />}
-      </div>
+        {i?.deployed && !proposal && safe && <Builder safe={safe} nonce={i.nonce} onCreate={update} />}      </div>
     </div>
   );
 }

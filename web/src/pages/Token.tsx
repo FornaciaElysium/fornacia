@@ -16,7 +16,7 @@ const UTILS = [
   { i: Flame, t: "Burn", k: "Hourly", d: `Tokens behind used credit are burned every hour. Treasury HYPE can buy $${T} on its Montra pool and burn it in the same transaction.`, c: "ComputeCredits · BuybackBurner" },
   { i: Landmark, t: "Hold", k: "Four ranks", d: "Your rank is set by the lowest balance you held over the last 24 hours. It unlocks free daily output, higher limits, the priority queue and bigger GPUs.", c: "Tier oracle" },
   { i: Sprout, t: "Stake", k: "Compute credit", d: "Staked tokens receive daily compute credit, split by stake. It is spent only on the forge, cannot be withdrawn and stops accruing after seven days unclaimed. The rate is set by the gateway and can change.", c: "TokenStaking" },
-  { i: Hand, t: "Fees", k: "Under legal review", d: "The pool's Montra creator fees are routed onchain by a splitter contract. A share for holders in HYPE is designed but switched on only if, and where, legal review allows it.", c: "FeeSplitter · HolderEarn" },
+  { i: Hand, t: "Payouts", k: "Live", d: "The treasury adds HYPE to a payout pool that is shared with holders by hourly snapshot and claimed onchain from the Account page.", c: "HolderEarn" },
 ];
 
 const CONTRACTS: [string, string][] = [
@@ -158,7 +158,7 @@ export default function Token() {
           <div className="lg:col-span-7">
             <Faq
               items={[
-                { q: `Where will $${T} launch?`, a: `On Montra, the launchpad of Elysium. The pool's creator fees are routed onchain by a splitter contract; a share for holders is under legal review.` },
+                { q: `Where is $${T} traded?`, a: `On Montra, the launchpad of Elysium. The only official contract address is shown at the top of this page.` },
                 { q: `Is $${T} an investment?`, a: `No. It is a utility token for buying compute on ${BRAND.name}. Nothing here promises a price, a return or an income, and nobody should buy it expecting one.` },
                 { q: `Do I need $${T} to use ${BRAND.name}?`, a: "No. You can pay in USDC, by x402 or with credit. Paying with the token adds 25% credit, and holding it unlocks the ranks." },
                 { q: "What is burned, exactly?", a: `Every hour the credits contract burns the $${T} that backs credit already spent. Separately, a buyback contract can spend treasury HYPE on $${T} and burns all of it in the same transaction, with a price guard against a pumped pool.` },

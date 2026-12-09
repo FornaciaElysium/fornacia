@@ -5,7 +5,7 @@ import type { clients } from "../chain.ts";
 type Chain = ReturnType<typeof clients>;
 
 const tokenAbi = parseAbi(["function hook() view returns (address)", "function poolId() view returns (bytes32)"]);
-const hookAbi = parseAbi(["function pendingCreator(bytes32) view returns (uint256)"]);
+const hookAbi = parseAbi(["function pendingCreator(bytes32) view returns (uint256)", "function recipientOf(bytes32) view returns (address)"]);
 const splitterAbi = parseAbi(["function harvest() returns (uint256)"]);
 export const buybackAbi = parseAbi([
   "function buyback(uint128 amountIn, uint256 deadline) returns (uint256)",
@@ -27,6 +27,9 @@ export async function harvestFees(cfg: Config, c: Chain): Promise<bigint | null>
     c.pub.readContract({ address: token, abi: tokenAbi, functionName: "hook" }),
     c.pub.readContract({ address: token, abi: tokenAbi, functionName: "poolId" }),
   ]);
+  // Only when the creator has pointed the fees at the splitter; otherwise they are the creator's.
+  const recipient = await c.pub.readContract({ address: hook, abi: hookAbi, functionName: "recipientOf", args: [poolId] });
+  if (recipient.toLowerCase() !== cfg.FEE_SPLITTER_ADDRESS.toLowerCase()) return null;
   const waiting = await c.pub.readContract({ address: hook, abi: hookAbi, functionName: "pendingCreator", args: [poolId] });
   if (waiting < MIN_HARVEST_WEI) return null;
   const hash = await c.operator.writeContract({ address: cfg.FEE_SPLITTER_ADDRESS as Address, abi: splitterAbi, functionName: "harvest" });

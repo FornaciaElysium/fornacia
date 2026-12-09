@@ -34,7 +34,12 @@ export function txError(e: unknown): string {
   const head = ((e as { shortMessage?: string }).shortMessage ?? (e as Error).message ?? String(e)).split("\n")[0]!;
   const hit = e instanceof BaseError ? (e.walk((x) => typeof (x as { reason?: unknown }).reason === "string") as { reason?: string } | null) : null;
   const reason = hit?.reason ?? (e instanceof BaseError ? (e.walk((x) => typeof (x as { errorName?: unknown }).errorName === "string") as { errorName?: string } | null)?.errorName : undefined);
-  return reason && !head.includes(reason) ? `${head} ${reason}` : head;
+  const text = reason && !head.includes(reason) ? `${head} ${reason}` : head;
+  // Some wallets ship an Elysium RPC that only relays certain apps' transactions.
+  if (/only carries|eth_sendRawTransaction/i.test(text)) {
+    return `Your wallet's Elysium RPC refused this transaction. In the wallet's network settings, set Elysium's RPC to ${ELYSIUM.rpc} and try again.`;
+  }
+  return text;
 }
 
 export interface Call {

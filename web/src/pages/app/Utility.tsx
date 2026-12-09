@@ -304,7 +304,7 @@ export function EarnCard({ m }: { m: Account | undefined }) {
     <section className="card flex flex-col gap-4 p-6 sm:p-7">
       <Label>Holder payouts</Label>
       <p className="text-[14px] leading-relaxed text-marble-2">
-        Part of the creator fees from ${BRAND.ticker} trading is shared with holders in HYPE, by hourly snapshot. Ranks from Holder up take part.
+        HYPE the treasury adds to the payout pool is shared with ${BRAND.ticker} holders by hourly snapshot. Ranks from Holder up take part.
       </p>
       <div className="flex items-baseline gap-2 border-y border-seam py-3">
         <span className="font-display text-[34px] leading-none text-marble">{e ? fmt(claimable, 18, 6) : "0"}</span>
