@@ -4,7 +4,7 @@ import { api, session, usd } from "../../lib/api";
 import { BRAND } from "../../lib/brand";
 import { AppShell, useMe, useSession } from "../../components/AppShell";
 import { Button, Chip, CopyButton, Label } from "../../components/ui";
-import { DepositCard, EarnCard, GpuCard, StakeCard } from "./Utility";
+import { DepositCard, EarnCard, StakeCard } from "./Utility";
 
 const field = "w-full rounded-[4px] border border-seam bg-basalt px-3.5 py-2.5 text-[15px] text-marble placeholder:text-marble-3 focus:border-marble-3 focus:outline-none";
 
@@ -138,7 +138,6 @@ function Overview() {
         <DepositCard m={m} />
         <StakeCard m={m} />
         <EarnCard m={m} />
-        <GpuCard />
         <Keys />
         <section className="card flex flex-col gap-4 p-6 sm:p-7">
           <Label>Wallet</Label>

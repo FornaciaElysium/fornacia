@@ -193,6 +193,7 @@ function WalletChip({ wallet }: { wallet: string }) {
 const TABS = [
   { to: "/app", label: "Forge", end: true },
   { to: "/app/outputs", label: "Outputs" },
+  { to: "/app/gpus", label: "GPUs" },
   { to: "/app/account", label: "Account & keys" },
 ];
 

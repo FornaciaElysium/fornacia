@@ -32,7 +32,7 @@ export default function Gpus() {
       >
         <div className="flex flex-wrap items-center gap-3">
           {gpus.data?.open ? (
-            <Button to="/app/account" arrow>
+            <Button to="/app/gpus" arrow>
               Rent a GPU
             </Button>
           ) : (

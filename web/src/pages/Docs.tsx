@@ -670,7 +670,7 @@ export default function Docs() {
 
           <Doc id="gpus" title="GPU rental">
             <Note tone="warn">
-              GPU rental is {gpus.data?.open ? <b className="text-marble">open</b> : <b className="text-marble">paused</b>}. Rent from the Account page in the app, or with the API and MCP tools below. A card shows as unavailable when the provider has no free machine of that type.
+              GPU rental is {gpus.data?.open ? <b className="text-marble">open</b> : <b className="text-marble">paused</b>}. Rent from the GPUs page in the app, or with the API and MCP tools below. A card shows as unavailable when the provider has no free machine of that type.
             </Note>
             <P>
               Rent a whole GPU with SSH and Jupyter, billed every minute by the second from your credit, and stopped automatically before your credit runs out. Each tier can rent certain classes.

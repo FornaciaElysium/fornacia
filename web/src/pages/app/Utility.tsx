@@ -328,7 +328,7 @@ const CLASS_TIER: Record<string, string> = { consumer: "Public", pro: "Public", 
 
 export function GpuCard() {
   const qc = useQueryClient();
-  const cap = useQuery({ queryKey: ["capacity"], queryFn: api.capacity, refetchInterval: 60_000 });
+  const cap = useQuery({ queryKey: ["capacity"], queryFn: api.capacity, refetchInterval: 30_000 });
   const pods = useQuery({ queryKey: ["pods"], queryFn: api.pods, refetchInterval: 15_000, retry: false });
   const [gpu, setGpu] = useState("");
   const [key, setKey] = useState("");
@@ -370,9 +370,9 @@ export function GpuCard() {
   };
 
   return (
-    <section className="card flex flex-col gap-5 p-6 sm:p-7 lg:col-span-3">
+    <section className="card flex flex-col gap-5 p-6 sm:p-7">
       <div className="flex flex-col gap-2">
-        <Label>Rent a GPU</Label>
+        <Label>Machines</Label>
         <p className="text-[14px] leading-relaxed text-marble-2">
           A whole machine with PyTorch, Jupyter and SSH, billed per minute from your credit. It stops by itself when the credit runs out; the disk goes with it.
         </p>
@@ -423,7 +423,7 @@ export function GpuCard() {
             <span className="font-mono text-[12px] text-marble-2">
               {g.vramGb} GB · ${g.priceUsdHr}/h
             </span>
-            <span className="text-[11.5px] text-marble-3">{g.available ? `${CLASS_TIER[g.class] ?? ""} rank and up` : "No free machine now"}</span>
+            <span className="text-[11.5px] text-marble-3">{g.available ? `${CLASS_TIER[g.class] ?? ""} rank and up` : "Sold out, back soon"}</span>
           </button>
         ))}
       </div>
