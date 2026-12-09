@@ -5,6 +5,7 @@ import { createJob, JobError, listJobs, pollJob, priceFor, type Ctx } from "./jo
 import { InsufficientCredits } from "./ledger.ts";
 import { modelById, models } from "./models.ts";
 import { capacity, podRow, podView, startPod, stopPod, type PodCtx } from "./pods.ts";
+import { listCharacters } from "./characters.ts";
 import { receiptProof } from "./workers/receipts.ts";
 
 /**
@@ -156,6 +157,21 @@ export function mcpHandler(deps: McpDeps) {
       inputSchema: { type: "object", properties: { limit: { type: "integer", minimum: 1, maximum: 200, default: 20 } } },
       annotations: { readOnlyHint: true },
       run: async (a, who) => ({ jobs: await listJobs(ctx, who.user.id, Number(a.limit ?? 20) || 20) }),
+    },
+    {
+      name: "list_characters",
+      title: "Characters",
+      description:
+        "This wallet's trained characters and styles. A ready one is used with z-image-turbo: put its id in the input's " +
+        "`character` (and optionally `strength`, 0.2 to 1.5) and write the prompt as usual; its trigger word is added for you. " +
+        "Characters are created and trained on the website, not here.",
+      inputSchema: { type: "object", properties: {} },
+      annotations: { readOnlyHint: true },
+      run: async (_a, who) => ({
+        characters: (await listCharacters(ctx, who.user.id)).map((c) => ({
+          id: c.id, name: c.name, kind: c.kind, trigger: c.trigger, classWord: c.classWord, status: c.status, error: c.error, trainedAt: c.trainedAt,
+        })),
+      }),
     },
     {
       name: "get_receipt",

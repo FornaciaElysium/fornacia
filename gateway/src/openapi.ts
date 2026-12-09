@@ -97,6 +97,17 @@ export function openApi(origin: string) {
         delete: { summary: "Take a like back; votes for a closed week are final (409)", security: secured, parameters: [idParam("id")], responses: { 200: json(obj), 403: err, 404: err, 409: err } },
       },
       "/v1/gallery/{id}/report": { post: { summary: "Report an entry to the moderators (wallet session only)", security: secured, parameters: [idParam("id")], requestBody: { content: { "application/json": { schema: { type: "object", properties: { reason: { type: "string", description: "Optional; the first 500 characters are kept" } } } } } }, responses: { 200: json(obj), 400: err, 403: err, 404: err } } },
+      "/v1/characters": {
+        get: { summary: "Your characters and styles, with the training price", security: secured, responses: { 200: json(obj), 401: err } },
+        post: { summary: "Start a character or style (wallet session only); consent must be true: you own the pictures and anyone shown agreed", security: secured, requestBody: { required: true, content: { "application/json": { schema: { type: "object", required: ["name", "consent"], properties: { name: { type: "string", maxLength: 40 }, kind: { type: "string", enum: ["subject", "style"] }, classWord: { type: "string", description: "Required for a subject: what it is in a word or three (woman, dog, copper robot)" }, consent: { type: "boolean", enum: [true] } } } } } }, responses: { 201: json(obj), 400: err, 402: err, 403: err, 409: err } },
+      },
+      "/v1/characters/{id}": {
+        get: { summary: "One character", security: secured, parameters: [idParam("id")], responses: { 200: json(obj), 404: err } },
+        delete: { summary: "Delete a character, its pictures and its trained file (wallet session only)", security: secured, parameters: [idParam("id")], responses: { 204: { description: "Deleted" }, 403: err, 404: err } },
+      },
+      "/v1/characters/{id}/images": { post: { summary: "Add 1 to 10 pictures (JPEG, PNG or WebP, 10 MB each, 30 in all) as multipart field `images` (wallet session only)", security: secured, parameters: [idParam("id")], requestBody: { required: true, content: { "multipart/form-data": { schema: { type: "object", properties: { images: { type: "array", items: { type: "string", format: "binary" } } } } } } }, responses: { 201: json(obj), 400: err, 403: err, 404: err, 409: err, 413: err } } },
+      "/v1/characters/{id}/images/{name}": { delete: { summary: "Remove one picture before training (wallet session only)", security: secured, parameters: [idParam("id"), idParam("name")], responses: { 200: json(obj), 403: err, 404: err, 409: err } } },
+      "/v1/characters/{id}/train": { post: { summary: "Train it (wallet session only); charged up front and refunded in full if training fails", security: secured, parameters: [idParam("id")], responses: { 202: json(obj), 400: err, 402: err, 403: err, 404: err, 409: err, 503: err } } },
       "/x402": get("x402 status: payTo, and per network the scheme, USDC asset, relayer and whether payments are paused"),
       "/x402/generate": {
         post: {

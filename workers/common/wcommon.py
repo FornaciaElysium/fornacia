@@ -147,7 +147,7 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
 _opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirect, _CheckedHTTPSHandler)
 
 
-def fetch_public(url, max_bytes, what="input URL"):
+def fetch_public(url, max_bytes, what="input URL", deadline_s=FETCH_DEADLINE_S):
     try:
         u = urllib.parse.urlparse(str(url))
         host = u.hostname
@@ -156,11 +156,11 @@ def fetch_public(url, max_bytes, what="input URL"):
     if u.scheme != "https" or not host or not _public_host(host):
         raise InputError(f"{what} must be a public https URL")
     too_big = InputError(f"{what} larger than {max_bytes // (1024 * 1024)} MB")
-    deadline = time.monotonic() + FETCH_DEADLINE_S
-    late = InputError(f"{what} took longer than {FETCH_DEADLINE_S} s to download")
+    deadline = time.monotonic() + deadline_s
+    late = InputError(f"{what} took longer than {deadline_s} s to download")
     # Hard stop: even a server that drips its headers byte by byte is cut off at the deadline.
     _tls.socks = []
-    timer = threading.Timer(FETCH_DEADLINE_S, _cut, args=(_tls.socks,))
+    timer = threading.Timer(deadline_s, _cut, args=(_tls.socks,))
     timer.daemon = True
     timer.start()
     try:

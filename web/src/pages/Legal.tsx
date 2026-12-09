@@ -128,6 +128,10 @@ const TERMS: Clause[] = [
         <ul>
           <li>make or share sexual content involving minors, or content that is illegal where you or we are;</li>
           <li>infringe others' rights, impersonate real people to deceive, or harass anyone;</li>
+          <li>
+            make sexual or intimate images of a real person, or train or use a character of a real person without their permission (a character of
+            yourself is fine);
+          </li>
           <li>build malware, attack systems, or probe, overload or work around our limits and billing;</li>
           <li>resell access in a way that hides who is running the jobs.</li>
         </ul>
@@ -142,6 +146,11 @@ const TERMS: Clause[] = [
         <p>
           Between you and us, your inputs and outputs are yours. You let us process them only to run your jobs, deliver results and keep the service working.
           Result files are deleted 30 days after a job finishes.
+        </p>
+        <p>
+          Characters: the pictures you add to train one are kept only until training succeeds (or 7 days for a draft you never train or a training that failed), then deleted. The
+          trained character stays until you delete it, and only you can use it. Deleting it deletes its files from our servers at once; a GPU
+          worker that recently drew with it may keep a cached copy until that worker shuts down, and never uses it for anyone else.
         </p>
         <p>
           Each model comes with its own licence, listed next to it. Following that licence, and checking that an output is fit for your use, is up to
@@ -218,6 +227,13 @@ const PRIVACY: Clause[] = [
           <strong>Jobs:</strong> the model, your inputs, the outputs, status, cost and times.
         </li>
         <li>
+          <strong>Characters:</strong> the name, the pictures you add (until training succeeds, or 7 days for an untrained draft) and the trained model, until
+          you delete it.
+        </li>
+        <li>
+          <strong>Gallery:</strong> the outputs you share, your likes and your reports with their reasons.
+        </li>
+        <li>
           <strong>API keys</strong> as one-way hashes, with a short prefix and the label you gave them.
         </li>
         <li>
@@ -237,6 +253,10 @@ const PRIVACY: Clause[] = [
         <p>
           Each hour we publish one Merkle root of the jobs billed in that hour. Only the root goes onchain; the receipt behind it (job id, wallet, model, units,
           cost, finish time) is shown only to its owner, who can use it to prove the charge.
+        </p>
+        <p>
+          Outputs you share in the gallery are public, with your wallet address and, if you chose to show it, the prompt, until you take them down. Characters
+          are never public.
         </p>
       </>
     ),
@@ -273,7 +293,8 @@ const PRIVACY: Clause[] = [
     h: "How long we keep it",
     body: (
       <p>
-        Result files are deleted 30 days after a job finishes. Account, ledger and job records are kept while the service runs, for accounting and to answer
+        Result files are deleted 30 days after a job finishes, except those you share in the gallery (kept while they are shown) and trained characters
+        (kept until you delete them). Character training pictures go once training succeeds. Account, ledger and job records are kept while the service runs, for accounting and to answer
         disputes. Anything written onchain is permanent and cannot be deleted by anyone.
       </p>
     ),

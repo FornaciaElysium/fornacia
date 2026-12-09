@@ -16,7 +16,14 @@ export interface ModelSpec {
   freeEligible: boolean;
   /** ISO date: until then only tiers with earlyAccess may use the model. */
   earlyAccessUntil?: string;
+  /** How long a job may take, queue included, before it fails and is refunded (default 30 minutes). */
+  runTimeoutMs?: number;
 }
+
+/** A character (see characters.ts) by id. */
+export const CHARACTER_ID_RE = /^ch_[0-9a-f]{24}$/;
+/** What a subject is, in a word or three: lower-case letters, spaces and hyphens. */
+export const CLASS_WORD_RE = /^[a-z][a-z -]{1,28}[a-z]$/;
 
 const prompt = z.string().min(1).max(2000);
 const seed = z.number().int().min(0).max(2 ** 31 - 1).optional();
@@ -47,8 +54,16 @@ export const models: ModelSpec[] = [
     license: "Apache-2.0",
     // Measured on RunPod (A40, 2026-12-08): ~9.6 s of GPU per ~1 MP image, 19 s cold start.
     // A lone job bills about 30 s ($0.010); back-to-back jobs about 10 s ($0.0033).
-    input: z.object({ prompt, aspect: z.enum(["1:1", "16:9", "9:16", "4:3", "3:4"]).default("1:1"), seed }),
-    priceMicro: () => 10_000n,
+    input: z.object({
+      prompt,
+      aspect: z.enum(["1:1", "16:9", "9:16", "4:3", "3:4"]).default("1:1"),
+      seed,
+      // one of your trained characters, and how strongly to apply it
+      character: z.string().regex(CHARACTER_ID_RE, "must be a character id (ch_…)").optional(),
+      strength: z.number().min(0.2).max(1.5).default(1),
+    }),
+    // A character adds a LoRA download (cached per worker) and a load and unload around the image.
+    priceMicro: (i) => (i.character ? 15_000n : 10_000n),
     freeEligible: true,
   },
   {
@@ -96,3 +111,28 @@ export const models: ModelSpec[] = [
 ];
 
 export const modelById = new Map(models.map((m) => [m.id, m]));
+
+/**
+ * Training a character. Internal: not in the catalogue and not accepted by /v1/generate, MCP or
+ * x402; only characters.ts starts it, with images it stored itself. The price is per training.
+ */
+export const TRAIN_MODEL_ID = "character-train";
+export const trainSpec: ModelSpec = {
+  id: TRAIN_MODEL_ID,
+  kind: "image",
+  title: "Character training",
+  license: "Apache-2.0",
+  input: z.object({
+    images: z.array(z.string().url().startsWith("https://")).min(5).max(30),
+    trigger: z.string().regex(/^[a-z][a-z0-9]{5,15}$/),
+    kind: z.enum(["subject", "style"]),
+    classWord: z.string().regex(CLASS_WORD_RE).optional(),
+    steps: z.number().int().min(500).max(3000),
+  }),
+  priceMicro: () => 2_000_000n, // set from the measured training cost before launch
+  freeEligible: false,
+  runTimeoutMs: 120 * 60_000,
+};
+
+/** Every model a job may run: the public catalogue plus internal ones. */
+export const specOf = (id: string): ModelSpec | undefined => modelById.get(id) ?? (id === TRAIN_MODEL_ID ? trainSpec : undefined);

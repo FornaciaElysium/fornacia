@@ -22,6 +22,7 @@ import { tickPods, type PodCtx } from "./pods.ts";
 import { MockPods, RunPodPods } from "./providers/pods.ts";
 import { sweepX402, viemRails, x402Enabled } from "./x402.ts";
 import { prizesMicro, settleContests } from "./gallery.ts";
+import { tidyCharacters } from "./characters.ts";
 
 // A stray rejected promise (a background RPC or provider call nobody awaited) is logged; it must
 // not take down the API and every worker loop with it.
@@ -151,6 +152,11 @@ every("contest", 30 * 60_000, async () => {
   for (const w of await settleContests(ctx)) {
     console.log(`[contest] week ${w.week} settled: ${w.winners.map((x) => `#${x.rank} ${x.author} ${x.votes} votes $${x.prizeUsd}`).join(", ") || "no winner"}`);
   }
+});
+
+every("characters", 10 * 60_000, async () => {
+  const r = await tidyCharacters(ctx);
+  if (r.datasets || r.drafts || r.loras) console.log(`[characters] removed ${r.datasets} picture folders, ${r.drafts} old drafts, ${r.loras} LoRAs of deleted characters`);
 });
 
 every("tier-thresholds", 10 * 60_000, async () => {

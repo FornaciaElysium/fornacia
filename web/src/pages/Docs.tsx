@@ -20,6 +20,7 @@ const TOC: { id: string; title: string; group: string }[] = [
   { id: "payments", title: "Credits and payments", group: "Use the forge" },
   { id: "models", title: "Models and prices", group: "Use the forge" },
   { id: "jobs", title: "Jobs and files", group: "Use the forge" },
+  { id: "characters", title: "Characters", group: "Use the forge" },
   { id: "gallery", title: "Gallery and contest", group: "Use the forge" },
   { id: "reference", title: "API reference", group: "Build" },
   { id: "errors", title: "Errors and limits", group: "Build" },
@@ -258,6 +259,13 @@ const ENDPOINTS: [string, string, string, string][] = [
   ["GET", "/v1/pods/:id", "SSH command, Jupyter URL, minutes of credit left", "session / key"],
   ["DELETE", "/v1/pods/:id", "Stop a GPU; billing stops with it", "session / key"],
   ["GET", "/v1/files/:job/:name", "Download a result through its signed link (byte ranges supported)", "signed link"],
+  ["GET", "/v1/characters", "Your characters, their status and the training price", "session / key"],
+  ["GET", "/v1/characters/:id", "One character: status, pictures while kept, sample, error", "session / key"],
+  ["POST", "/v1/characters", "{ name, kind: subject | style, classWord (subject: what it is), consent: true } → a draft", "session"],
+  ["POST", "/v1/characters/:id/images", "multipart, field images: 1 to 10 pictures (JPEG, PNG or WebP, 4 MB each)", "session"],
+  ["DELETE", "/v1/characters/:id/images/:name", "Remove one picture from a draft", "session"],
+  ["POST", "/v1/characters/:id/train", "Train it; charged up front, refunded if it fails", "session"],
+  ["DELETE", "/v1/characters/:id", "Delete it with its pictures and trained model", "session"],
   ["GET", "/v1/gallery", "Shared outputs: ?sort=top (this week, or ?week=) or ?sort=new, ?limit=, ?cursor=", "public"],
   ["GET", "/v1/gallery/:job/file", "The file of a visible entry (byte ranges supported)", "public"],
   ["GET", "/v1/contest", "This week's dates, prizes, minimum votes, leaders, and past winners", "public"],
@@ -291,6 +299,7 @@ const MCP_TOOLS: [string, string][] = [
   ["get_job", "Status and file links of a job"],
   ["list_jobs", "Recent jobs"],
   ["get_receipt", "Onchain receipt proof of a job"],
+  ["list_characters", "Your trained characters and styles, to use in z-image-turbo"],
   ["list_gpus", "Rentable GPUs and prices"],
   ["rent_gpu", "Start a GPU (always ask the user first)"],
   ["get_gpu", "SSH and Jupyter details, credit left"],
@@ -524,7 +533,7 @@ export default function Docs() {
               mono={[0]}
               rows={[
                 ["flux-schnell", "Image", "$0.012 per image up to 1 MP, $0.016 above", "prompt (1–2000), width and height 256–1536 (default 1024), seed?", "Apache-2.0"],
-                ["z-image-turbo", "Image", "$0.01 per image", "prompt, aspect 1:1 | 16:9 | 9:16 | 4:3 | 3:4 (default 1:1), seed?", "Apache-2.0"],
+                ["z-image-turbo", "Image", "$0.01 per image, $0.015 with a character", "prompt, aspect 1:1 | 16:9 | 9:16 | 4:3 | 3:4 (default 1:1), seed?, character? (one of yours), strength? 0.2–1.5 (default 1)", "Apache-2.0"],
                 ["wan-video-small", "Video, 480p", "$0.03 per second", "prompt, seconds 2–5 (default 5), aspect 16:9 | 9:16, seed?", "Apache-2.0"],
                 ["trellis-3d", "3D model (GLB)", "$0.08 per model", "imageUrl: a public https image, seed?", "MIT"],
                 ["chatterbox-tts", "Speech (WAV)", "$0.02 per started 1,000 characters", "text (1–5000), voiceUrl?: a public https clip to copy the voice", "MIT"],
@@ -579,6 +588,46 @@ export default function Docs() {
                 </>,
                 "Download links are signed and valid 24 hours. Fetch the job again for fresh links.",
                 "Anyone with a link can download until it expires, so share links, not your key.",
+              ]}
+            />
+          </Doc>
+
+          <Doc id="characters" title="Characters">
+            <P>
+              A character teaches Z-Image Turbo one subject (you, a pet, a product, a character you drew) or one style from a few of your pictures. Once
+              trained, put it in any prompt. Make them on the <Link to="/app/characters" className="text-aqua hover:underline">Characters</Link> page.
+            </P>
+            <Steps
+              items={[
+                <>
+                  Create one: give it a name, choose <b className="text-marble">subject</b> or <b className="text-marble">style</b>, say in a word or three
+                  what a subject is (<C>woman</C>, <C>dog</C>, <C>copper robot</C>), and confirm you may use the pictures.
+                </>,
+                "Add 5 to 30 pictures. 10 to 20 varied, clear pictures of one subject work best. The page shrinks them to 1536 px before upload.",
+                "Train it. Training takes 30 to 45 minutes; you can close the page meanwhile. It is charged when it starts and refunded if it fails.",
+                "Use it: pick it in the Forge with Z-Image Turbo, or send its id in the input from the API.",
+              ]}
+            />
+            <Code
+              code={`POST /v1/generate
+{ "model": "z-image-turbo",
+  "input": { "prompt": "riding a bicycle through Paris at dawn", "character": "ch_…", "strength": 1 } }`}
+              file="generate with a character"
+              lang="http"
+            />
+            <List
+              items={[
+                <>
+                  Each character has its own word (its <C>trigger</C>), followed for a subject by what it is: <C>kavori12 woman</C>. Write them in the prompt to
+                  place it, for example <C>a watercolor of kavori12 woman reading</C>; if the prompt lacks the trigger, both are added for you.
+                </>,
+                <>
+                  <C>strength</C> from 0.2 to 1.5 sets how strongly it shows (default 1).
+                </>,
+                "Only you can use your characters. They are never shown in the gallery or to anyone else.",
+                "The pictures are deleted once training succeeds, and a draft you never train is deleted after 7 days. The trained character stays until you delete it, which deletes its files at once.",
+                "One character trains at a time per account, and a training does not hold your slot for ordinary outputs. Up to 20 characters per account, of which 3 untrained. Making one needs credit for its training.",
+                "Pictures of a real person need that person's permission, unless they are of you. Sexual or intimate images of real people are not allowed.",
               ]}
             />
           </Doc>

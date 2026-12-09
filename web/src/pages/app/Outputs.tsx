@@ -61,8 +61,11 @@ function Viewer({ job, title, close }: { job: Job; title: string; close: () => v
           <ShareToGallery job={job} />
         </div>
         <p className="mt-4 font-mono text-[11.5px] break-all text-marble-3">Job {job.id}</p>
-        <Link to={`/app?${new URLSearchParams({ model: job.model })}`} className="mt-3 inline-block text-[14px] text-marble-2 underline decoration-seam-2 underline-offset-4 hover:text-marble">
-          Forge another
+        <Link
+          to={job.model === "character-train" ? "/app/characters" : `/app?${new URLSearchParams({ model: job.model })}`}
+          className="mt-3 inline-block text-[14px] text-marble-2 underline decoration-seam-2 underline-offset-4 hover:text-marble"
+        >
+          {job.model === "character-train" ? "Your characters" : "Forge another"}
         </Link>
       </div>
     </div>

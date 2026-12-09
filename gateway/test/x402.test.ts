@@ -231,6 +231,23 @@ describe("x402 (USDC permit on Elysium)", () => {
     expect((await e.db.query(`SELECT COUNT(*)::int AS n FROM x402_payments`)).rows[0]).toEqual({ n: 5 });
   });
 
+  it("checks a character before moving funds, and a training in progress does not block paying", async () => {
+    const e = await setup();
+    const withChar = { model: "z-image-turbo", input: { prompt: "x", character: "ch_" + "ab".repeat(12) } };
+    const none = await e.gen(await e.sign({ value: 15_000n }), withChar);
+    expect(none.status).toBe(404);
+    const u = await ensureUser(e.db, e.payer.address);
+    const notMine = await e.gen(await e.sign({ value: 15_000n }), withChar);
+    expect(notMine.status).toBe(404);
+    expect(e.chain.transfers).toHaveLength(0);
+
+    await e.db.query(
+      `INSERT INTO jobs (id, user_id, model, input, status, cost_micro, paid_with, provider) VALUES ($1,$2,'character-train','{}','running',1,'credits','mock')`,
+      ["0x" + "77".repeat(32), u.id],
+    );
+    expect((await e.gen(await e.sign({ value: 10_000n }))).status).toBe(202);
+  });
+
   it("keeps the payment as credits when the job fails", async () => {
     const e = await setup();
     e.provider.failNext = true;

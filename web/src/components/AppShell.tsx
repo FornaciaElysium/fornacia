@@ -22,7 +22,7 @@ const OPEN_IN = [
 ];
 
 /** Queries that hold one account's data: dropped on sign-out so the next wallet never sees them. */
-const PRIVATE = new Set(["me", "jobs", "job", "keys", "pods", "gallery-mine", "gallery-review"]);
+const PRIVATE = new Set(["me", "jobs", "job", "keys", "pods", "gallery-mine", "gallery-review", "characters"]);
 
 export function useMe() {
   const token = useSession();
@@ -193,6 +193,7 @@ function WalletChip({ wallet }: { wallet: string }) {
 const TABS = [
   { to: "/app", label: "Forge", end: true },
   { to: "/app/outputs", label: "Outputs" },
+  { to: "/app/characters", label: "Characters" },
   { to: "/app/gpus", label: "GPUs" },
   { to: "/app/account", label: "Account & keys" },
 ];

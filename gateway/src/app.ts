@@ -21,6 +21,7 @@ import { mcpHandler, modelCatalogue, quote } from "./mcp.ts";
 import { openApi } from "./openapi.ts";
 import { skillMarkdown } from "./skill.ts";
 import { cachedStats } from "./stats.ts";
+import { addImages, checkDatasetSignature, createCharacter, datasetDir, deleteCharacter, getCharacter, listCharacters, MAX_IMAGE_BYTES, MAX_IMAGES_PER_UPLOAD, removeImage, startTraining, trainPriceUsd } from "./characters.ts";
 import { contestView, galleryFile, isAdmin, like, listGallery, moderate, myEntries, publish, report, reviewQueue, unpublish } from "./gallery.ts";
 import { isX402Job, payAndRun, PaymentError, priceOf, requirements, X402_VERSION, type Rail } from "./x402.ts";
 
@@ -141,9 +142,13 @@ export function buildApp(ctx: Ctx, verify: SignatureVerifier, opts: { mcpWaitMs?
     app.use("/x402", cors({ origin: origins, allowMethods: ["GET", "OPTIONS"], maxAge: 600 }));
   }
 
-  // Requests are small JSON; only worker uploads (checked against MAX_UPLOAD_MB in their route) are big.
+  // Requests are small JSON; only worker uploads (checked against MAX_UPLOAD_MB in their route) and
+  // character pictures (checked in theirs) are big.
   const smallBody = bodyLimit({ maxSize: 256 * 1024, onError: (c) => c.json({ error: "request body too large" }, 413) });
-  app.use("*", async (c, next) => (c.req.method === "PUT" && c.req.path.startsWith("/v1/upload/") ? next() : smallBody(c, next)));
+  const characterImagesRe = /^\/v1\/characters\/ch_[0-9a-f]{24}\/images$/;
+  app.use("*", async (c, next) =>
+    (c.req.method === "PUT" && c.req.path.startsWith("/v1/upload/")) || (c.req.method === "POST" && characterImagesRe.test(c.req.path)) ? next() : smallBody(c, next),
+  );
 
   // per-IP limit on everything except worker uploads (those carry a per-job token). Gallery files
   // get their own, roomier budget: one gallery page loads dozens of them, and a video seeks in ranges.
@@ -247,6 +252,20 @@ export function buildApp(ctx: Ctx, verify: SignatureVerifier, opts: { mcpWaitMs?
       "cache-control": "private, max-age=3600",
       "x-content-type-options": "nosniff",
       "content-disposition": `inline; filename="${name}"`,
+    });
+  });
+
+  // Character training pictures: signed links for the training worker and the owner's own page.
+  app.get("/v1/datasets/:id/:name", async (c) => {
+    const { id, name } = c.req.param();
+    if (!checkDatasetSignature(cfg, id, name, c.req.query("exp") ?? "", c.req.query("sig") ?? "")) return c.json({ error: "link expired or invalid" }, 403);
+    const path = join(datasetDir(cfg, id), name);
+    const st = await stat(path).catch(() => null);
+    if (!st?.isFile()) return c.json({ error: "not found" }, 404);
+    return fileResponse(path, st.size, c.req.header("range"), {
+      "content-type": contentTypeOf(name),
+      "cache-control": "private, max-age=600",
+      "x-content-type-options": "nosniff",
     });
   });
 
@@ -456,6 +475,42 @@ export function buildApp(ctx: Ctx, verify: SignatureVerifier, opts: { mcpWaitMs?
   authed.get("/jobs/:id", async (c) => {
     const j = await pollJob(ctx, c.req.param("id"), c.get("who").user.id);
     return j ? c.json(j) : c.json({ error: "not found" }, 404);
+  });
+
+  // ---------------------------------------------------------------- characters
+  // Reading and using a character works with an API key; making, feeding, training and deleting
+  // one needs the wallet session (the owner confirms the pictures are theirs to use).
+  authed.get("/characters", async (c) => c.json({ characters: await listCharacters(ctx, c.get("who").user.id), trainPriceUsd: trainPriceUsd() }));
+  authed.get("/characters/:id", async (c) => c.json(await getCharacter(ctx, c.get("who").user.id, c.req.param("id"))));
+  authed.post("/characters", async (c) => {
+    sessionOnly(c);
+    const body = await jsonObject(c);
+    if (body.consent !== true) throw new JobError(400, "confirm that you may use these pictures (consent: true)");
+    return c.json(await createCharacter(ctx, c.get("who"), body), 201);
+  });
+  // ten pictures of MAX_IMAGE_BYTES plus the multipart framing
+  const imagesLimit = bodyLimit({ maxSize: MAX_IMAGES_PER_UPLOAD * MAX_IMAGE_BYTES + 1024 * 1024, onError: (c) => c.json({ error: `send at most ${MAX_IMAGES_PER_UPLOAD} pictures of ${MAX_IMAGE_BYTES / 1024 / 1024} MB at a time` }, 413) });
+  authed.post("/characters/:id/images", imagesLimit, async (c) => {
+    sessionOnly(c);
+    const form = await c.req.parseBody({ all: true }).catch(() => null);
+    if (!form) throw new JobError(400, "send the pictures as multipart/form-data, field 'images'");
+    const raw = form.images;
+    const list = (Array.isArray(raw) ? raw : raw == null ? [] : [raw]).filter((f): f is File => typeof f === "object" && f !== null && "arrayBuffer" in f);
+    const files = await Promise.all(list.map(async (f) => Buffer.from(await f.arrayBuffer())));
+    return c.json(await addImages(ctx, c.get("who"), c.req.param("id"), files), 201);
+  });
+  authed.delete("/characters/:id/images/:name", async (c) => {
+    sessionOnly(c);
+    return c.json(await removeImage(ctx, c.get("who"), c.req.param("id"), c.req.param("name")));
+  });
+  authed.post("/characters/:id/train", async (c) => {
+    sessionOnly(c);
+    return c.json(await startTraining(ctx, c.get("who"), c.req.param("id")), 202);
+  });
+  authed.delete("/characters/:id", async (c) => {
+    sessionOnly(c);
+    await deleteCharacter(ctx, c.get("who"), c.req.param("id"));
+    return c.body(null, 204);
   });
 
   // ---------------------------------------------------------------- gallery (signed in)

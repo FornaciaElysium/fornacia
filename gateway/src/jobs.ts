@@ -4,7 +4,8 @@ import { big, type Db } from "./db.ts";
 import { type Principal, keySpentToday } from "./auth.ts";
 import { returnFree, tryUseFree, unixDay } from "./holders.ts";
 import { charge, NO_CHARGE, refundCharge, settle, type Charge } from "./ledger.ts";
-import { modelById, type ModelSpec } from "./models.ts";
+import { modelById, specOf, TRAIN_MODEL_ID, type ModelSpec } from "./models.ts";
+import { characterInput } from "./characters.ts";
 import type { TierStatus } from "./tiers.ts";
 import { extractOutput, pruneFiles, signedPath, uploadToken, type StoredFile } from "./files.ts";
 import type { GpuProvider } from "./providers/types.ts";
@@ -24,7 +25,7 @@ export interface Ctx {
 }
 
 export class JobError extends Error {
-  constructor(public status: 400 | 402 | 403 | 404 | 409 | 429 | 503, message: string) {
+  constructor(public status: 400 | 402 | 403 | 404 | 409 | 413 | 429 | 503, message: string) {
     super(message);
   }
 }
@@ -63,9 +64,17 @@ export function priceFor(spec: ModelSpec, input: Record<string, unknown>): bigin
   return p;
 }
 
-export async function createJob(ctx: Ctx, who: Principal, modelId: string, rawInput: unknown, wantFree = true): Promise<JobView> {
-  const spec = modelById.get(modelId);
-  if (!spec) throw new JobError(404, `unknown model ${modelId}`);
+export async function createJob(
+  ctx: Ctx,
+  who: Principal,
+  modelId: string,
+  rawInput: unknown,
+  wantFree = true,
+  /** Internal models (character training) are only reachable with this, never by model id alone. */
+  internal?: { spec: ModelSpec },
+): Promise<JobView> {
+  const spec = internal ? internal.spec : modelById.get(modelId);
+  if (!spec || spec.id !== modelId) throw new JobError(404, `unknown model ${modelId}`);
   // Refuse before any charge, so nobody is billed and refunded for a model that cannot run yet.
   if (ctx.provider.supports && !ctx.provider.supports(modelId)) throw new JobError(503, `${spec.title} is not available yet`);
   const parsed = spec.input.safeParse(rawInput ?? {});
@@ -73,6 +82,8 @@ export async function createJob(ctx: Ctx, who: Principal, modelId: string, rawIn
   const input = parsed.data;
   const price = priceFor(spec, input);
   const id = "0x" + randomBytes(32).toString("hex");
+  // What the worker gets: a character becomes its LoRA link and trigger word (checked before any charge).
+  const workerInput = input.character != null ? await characterInput(ctx, who.user.id, input) : input;
 
   const fails = await ctx.db.query(
     `SELECT COUNT(*) AS n FROM jobs
@@ -92,8 +103,15 @@ export async function createJob(ctx: Ctx, who: Principal, modelId: string, rawIn
   await ctx.db.tx(async (q) => {
     // Serialise this user's job creation so the concurrency limit cannot be raced.
     await q.query(`SELECT 1 FROM balances WHERE user_id = $1 FOR UPDATE`, [who.user.id]);
-    const open = await q.query(`SELECT COUNT(*) AS n FROM jobs WHERE user_id = $1 AND status IN ('queued','running')`, [who.user.id]);
-    if (Number(open.rows[0]?.n ?? 0) >= status.perks.concurrentJobs) {
+    // A character training (up to an hour) has its own limit of one, and does not hold a slot
+    // the user needs for ordinary outputs meanwhile.
+    const training = spec.id === TRAIN_MODEL_ID;
+    const open = await q.query(
+      `SELECT COUNT(*) AS n FROM jobs WHERE user_id = $1 AND status IN ('queued','running') AND (model = $2) = $3`,
+      [who.user.id, TRAIN_MODEL_ID, training],
+    );
+    if (training && Number(open.rows[0]?.n ?? 0) >= 1) throw new JobError(429, "one character trains at a time; wait for the current one");
+    if (!training && Number(open.rows[0]?.n ?? 0) >= status.perks.concurrentJobs) {
       throw new JobError(429, `${status.perks.title} tier runs at most ${status.perks.concurrentJobs} job(s) at once`);
     }
 
@@ -120,7 +138,7 @@ export async function createJob(ctx: Ctx, who: Principal, modelId: string, rawIn
 
   let ref: string;
   try {
-    ref = await ctx.provider.submit(modelId, input, {
+    ref = await ctx.provider.submit(modelId, workerInput, {
       jobId: id,
       upload: { url: `${ctx.cfg.PUBLIC_ORIGIN}/v1/upload/${id}`, token: uploadToken(ctx.cfg, id) },
     });
@@ -149,6 +167,7 @@ export async function pollJob(ctx: Ctx, id: string, userId?: number): Promise<Jo
   if (j.status === "queued" && !j.provider_ref && Date.now() - new Date(String(j.created_at)).getTime() > SUBMIT_TIMEOUT_MS) {
     await failJob(ctx, id, "not submitted");
   } else if (j.status === "running" && j.provider_ref) {
+    const runTimeout = specOf(String(j.model))?.runTimeoutMs ?? RUN_TIMEOUT_MS;
     const s = await ctx.provider.status(String(j.provider_ref)).catch(() => null);
     if (s?.state === "done") {
       // big base64 fields go to disk; the row keeps only metadata and file names
@@ -158,7 +177,7 @@ export async function pollJob(ctx: Ctx, id: string, userId?: number): Promise<Jo
       } catch (e) {
         // e.g. a full disk: retried on the next poll, but a job must not stay open (and hold the
         // user's concurrency slot) forever, so past the run timeout it fails and is refunded.
-        if (Date.now() - new Date(String(j.created_at)).getTime() <= RUN_TIMEOUT_MS) throw e;
+        if (Date.now() - new Date(String(j.created_at)).getTime() <= runTimeout) throw e;
         console.error(`[jobs] store output ${id.slice(0, 10)}:`, (e as Error).message);
         await failJob(ctx, id, "could not store the output");
         return view(ctx, (await ctx.db.query(`SELECT * FROM jobs WHERE id = $1`, [id])).rows[0]!);
@@ -173,7 +192,7 @@ export async function pollJob(ctx: Ctx, id: string, userId?: number): Promise<Jo
       });
     } else if (s?.state === "failed") {
       await failJob(ctx, id, s.error ?? "failed");
-    } else if (Date.now() - new Date(String(j.created_at)).getTime() > RUN_TIMEOUT_MS) {
+    } else if (Date.now() - new Date(String(j.created_at)).getTime() > runTimeout) {
       await ctx.provider.cancel(String(j.provider_ref)).catch(() => {});
       await failJob(ctx, id, "timed out");
     }
@@ -233,18 +252,17 @@ export async function listJobs(ctx: Ctx, userId: number, limit = 50): Promise<Jo
 export async function expireOutputs(ctx: Ctx, nowSec = Math.floor(Date.now() / 1000)): Promise<{ marked: number; removed: number }> {
   const cutoff = new Date((nowSec - ctx.cfg.FILE_RETENTION_DAYS * 86_400) * 1000).toISOString();
   // gallery entries keep their files until they are taken out or a moderator hides them for good
-  // (an entry hidden by reports alone waits for review with its file intact)
+  // (an entry hidden by reports alone waits for review with its file intact); a character keeps
+  // its LoRA for as long as it exists
+  const KEPT = `(EXISTS (SELECT 1 FROM gallery g WHERE g.job_id = jobs.id AND NOT (g.hidden AND g.reviewed))
+              OR EXISTS (SELECT 1 FROM characters ch WHERE ch.job_id = jobs.id AND ch.deleted_at IS NULL))`;
   const marked = await ctx.db.query(
     `UPDATE jobs SET output = (output - 'files') || '{"expired":true}'::jsonb
-      WHERE finished_at < $1 AND output IS NOT NULL AND output ? 'files'
-        AND NOT EXISTS (SELECT 1 FROM gallery g WHERE g.job_id = jobs.id AND NOT (g.hidden AND g.reviewed)) RETURNING id`,
+      WHERE finished_at < $1 AND output IS NOT NULL AND output ? 'files' AND NOT ${KEPT} RETURNING id`,
     [cutoff],
   );
   const removed = await pruneFiles(ctx.cfg, async (jobId) => {
-    const { rows } = await ctx.db.query(
-      `SELECT finished_at, EXISTS (SELECT 1 FROM gallery g WHERE g.job_id = jobs.id AND NOT (g.hidden AND g.reviewed)) AS shown FROM jobs WHERE id = $1`,
-      [jobId],
-    );
+    const { rows } = await ctx.db.query(`SELECT finished_at, ${KEPT} AS shown FROM jobs WHERE id = $1`, [jobId]);
     const row = rows[0];
     if (!row) return true; // orphan folder
     if (row.shown) return false;

@@ -17,7 +17,8 @@ import { elysium } from "./chain.ts";
 import type { Config } from "./config.ts";
 import { createJob, JobError, priceFor, type Ctx, type JobView } from "./jobs.ts";
 import { credit, ensureUser } from "./ledger.ts";
-import { modelById } from "./models.ts";
+import { usableCharacter } from "./characters.ts";
+import { modelById, TRAIN_MODEL_ID } from "./models.ts";
 
 /**
  * x402: pay per request in USDC, no account needed. Two rails, both settled by our relayer (it only
@@ -330,7 +331,7 @@ const isSig = (s: unknown): s is Hex => typeof s === "string" && /^0x[0-9a-fA-F]
 export class PaymentError extends Error {
   constructor(
     message: string,
-    public status: 400 | 402 | 409 | 429 | 503 = 402,
+    public status: 400 | 402 | 404 | 409 | 429 | 503 = 402,
   ) {
     super(message);
   }
@@ -452,11 +453,20 @@ export async function payAndRun(ctx: Ctx, rails: Rail[], header: string, modelId
   // No account is created before the payment settles: a valid signature alone must not add users.
   const t = await ctx.tierOf(owner);
   const open = await db.query(
-    `SELECT COUNT(*) AS n FROM jobs j JOIN users u ON u.id = j.user_id WHERE u.wallet = $1 AND j.status IN ('queued','running')`,
-    [owner],
+    `SELECT COUNT(*) AS n FROM jobs j JOIN users u ON u.id = j.user_id WHERE u.wallet = $1 AND j.status IN ('queued','running') AND j.model <> $2`,
+    [owner, TRAIN_MODEL_ID],
   );
   if (Number(open.rows[0]?.n ?? 0) >= t.perks.concurrentJobs) throw new PaymentError(`this wallet already runs ${t.perks.concurrentJobs} job(s); wait for it to finish`, 409);
   if (ctx.provider.supports && !ctx.provider.supports(modelId)) throw new PaymentError("this model is not available yet", 503);
+  // A character must be the payer's own and trained, checked before any money moves.
+  const character = (input as { character?: unknown } | null)?.character;
+  if (character != null) {
+    const u = await db.query(`SELECT id FROM users WHERE wallet = $1`, [owner]);
+    if (!u.rows[0]) throw new PaymentError("character not found", 404);
+    await usableCharacter(ctx, Number(u.rows[0].id), String(character)).catch((e) => {
+      throw e instanceof JobError ? new PaymentError(e.message, e.status === 404 ? 404 : 409) : e;
+    });
+  }
   await v.usable();
   if ((await rail.balanceOf(owner)) < v.value) throw new PaymentError(`the payer's USDC balance on ${rail.label} is too low`);
   if ((await rail.relayerGasWei()) < BigInt(Math.round(cfg.X402_MIN_RELAYER_HYPE * 1e18))) {

@@ -273,3 +273,23 @@ CREATE TABLE IF NOT EXISTS contest_weeks (
   winners       JSONB NOT NULL,
   settled_at    TIMESTAMPTZ NOT NULL DEFAULT now()
 );
+
+-- ---------------------------------------------------------------- v8: characters (LoRA training)
+-- A character is a LoRA trained on a few of the owner's pictures. Its training is a job; the job's
+-- folder holds lora.safetensors and preview.jpg. The pictures stay under FILES_DIR/datasets/<id>
+-- only until training succeeds or the character is deleted.
+CREATE TABLE IF NOT EXISTS characters (
+  id            TEXT PRIMARY KEY,                -- ch_ + 24 hex
+  user_id       BIGINT NOT NULL REFERENCES users(id),
+  name          TEXT NOT NULL,
+  kind          TEXT NOT NULL CHECK (kind IN ('subject', 'style')),
+  trigger       TEXT NOT NULL,                   -- the rare word that calls it up in a prompt
+  class_word    TEXT,                            -- what a subject is ("woman", "copper robot"); NULL for a style
+  images        INT NOT NULL DEFAULT 0 CHECK (images >= 0),
+  job_id        TEXT REFERENCES jobs(id),        -- the latest training job
+  train_claim   TIMESTAMPTZ,                     -- set while a training job is being started
+  deleted_at    TIMESTAMPTZ,
+  created_at    TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS characters_user ON characters (user_id, created_at DESC) WHERE deleted_at IS NULL;
+CREATE INDEX IF NOT EXISTS characters_job ON characters (job_id);

@@ -4,6 +4,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Download, Loader2 } from "lucide-react";
 import { api, ApiError, safeUrl, usd, type Job, type Model, type SchemaProp } from "../../lib/api";
 import { KIND_LABEL, MODEL_META, useModels } from "../../lib/data";
+import { useSession } from "../../lib/session";
 import { AppShell, useMe } from "../../components/AppShell";
 import { Button, Chip, Label } from "../../components/ui";
 import { ShareToGallery } from "./Share";
@@ -48,6 +49,51 @@ const PLACEHOLDER: Record<string, string> = {
   imageUrl: "https://… a picture of one object on a plain background",
   voiceUrl: "https://… optional voice sample (wav or mp3, 5 to 20 s)",
 };
+
+/** Fields with their own control (the character picker), left out of the generic form. */
+const OWN_FIELDS = new Set(["character", "strength"]);
+
+/** Pick one of your trained characters for a model that takes one, and how strongly to apply it. */
+function CharacterPicker({ value, strength, set, setStrength }: { value: string; strength: string; set: (v: string) => void; setStrength: (v: string) => void }) {
+  const token = useSession();
+  const q = useQuery({ queryKey: ["characters", token], queryFn: api.characters, enabled: Boolean(token), staleTime: 30_000 });
+  const ready = (q.data?.characters ?? []).filter((c) => c.status === "ready");
+  const picked = ready.find((c) => c.id === value);
+  // a character from a link that is not (or no longer) one of yours and trained: never send it unseen
+  useEffect(() => {
+    if (q.isSuccess && value && !picked) set("");
+  }, [q.isSuccess, value, picked, set]);
+  return (
+    <div className="flex flex-col gap-2">
+      <label htmlFor="f-character" className="flex items-center justify-between">
+        <span className="label text-marble-2">character</span>
+        <Link to="/app/characters" className="font-mono text-[11px] text-aqua hover:underline">
+          {ready.length ? "manage" : "train one"}
+        </Link>
+      </label>
+      <select id="f-character" value={picked ? value : ""} onChange={(e) => set(e.target.value)} className={`${field} font-mono text-[13.5px]`} disabled={!ready.length}>
+        <option value="">{ready.length ? "None" : "No trained characters yet"}</option>
+        {ready.map((c) => (
+          <option key={c.id} value={c.id}>
+            {c.name} ({c.kind === "style" ? "style" : "subject"})
+          </option>
+        ))}
+      </select>
+      {picked && (
+        <>
+          <p className="text-[13px] leading-relaxed text-marble-3">
+            Its word is <span className="font-mono text-marble-2">{picked.trigger}</span>. Use it in the prompt to place it, or it is added for you.
+          </p>
+          <label htmlFor="f-strength" className="flex items-center justify-between">
+            <span className="label text-marble-2">strength</span>
+            <span className="font-mono text-[11px] text-marble-3">{Number(strength || 1).toFixed(1)}</span>
+          </label>
+          <input id="f-strength" type="range" min={0.2} max={1.5} step={0.1} value={strength || "1"} onChange={(e) => setStrength(e.target.value)} className="accent-[var(--color-aqua)]" />
+        </>
+      )}
+    </div>
+  );
+}
 
 function Field({ name, p, value, set, required }: { name: string; p: SchemaProp; value: string; set: (v: string) => void; required: boolean }) {
   const id = `f-${name}`;
@@ -152,7 +198,12 @@ function Workbench() {
   const [sending, setSending] = useState(false);
 
   useEffect(() => {
-    if (model) setValues(defaults(model));
+    if (model) {
+      const v = defaults(model);
+      const ch = params.get("character");
+      if (ch && model.inputSchema.properties.character) v.character = ch;
+      setValues(v);
+    }
     setErr(null);
   }, [model?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -244,9 +295,19 @@ function Workbench() {
           <h1 className="font-display text-[34px] leading-none text-marble">{model.title}</h1>
           <p className="text-[14.5px] text-marble-2">{MODEL_META[model.id]?.blurb}</p>
         </div>
-        {Object.entries(model.inputSchema.properties).map(([k, p]) => (
-          <Field key={`${model.id}-${k}`} name={k} p={p} value={values[k] ?? ""} set={(v) => setValues((s) => ({ ...s, [k]: v }))} required={required.includes(k)} />
-        ))}
+        {Object.entries(model.inputSchema.properties)
+          .filter(([k]) => !OWN_FIELDS.has(k))
+          .map(([k, p]) => (
+            <Field key={`${model.id}-${k}`} name={k} p={p} value={values[k] ?? ""} set={(v) => setValues((s) => ({ ...s, [k]: v }))} required={required.includes(k)} />
+          ))}
+        {model.inputSchema.properties.character && (
+          <CharacterPicker
+            value={values.character ?? ""}
+            strength={values.strength ?? "1"}
+            set={(v) => setValues((s) => ({ ...s, character: v }))}
+            setStrength={(v) => setValues((s) => ({ ...s, strength: v }))}
+          />
+        )}
         {free && (
           <label className="flex cursor-pointer items-center gap-3 text-[14px] text-marble-2">
             <input type="checkbox" checked={useFree} onChange={(e) => setUseFree(e.target.checked)} className="size-4 accent-[var(--color-aqua)]" />

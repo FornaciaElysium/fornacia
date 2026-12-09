@@ -32,7 +32,7 @@ claude mcp add --transport http gpu ${origin}/mcp --header "Authorization: Beare
 \`\`\`
 
 Tools: \`get_account\`, \`list_models\`, \`estimate_price\`, \`generate\`, \`get_job\`, \`list_jobs\`,
-\`get_receipt\`, and while GPU rental is open \`list_gpus\`, \`rent_gpu\`, \`get_gpu\`, \`stop_gpu\`.
+\`get_receipt\`, \`list_characters\` (use a ready one in z-image-turbo with input \`character\`), and while GPU rental is open \`list_gpus\`, \`rent_gpu\`, \`get_gpu\`, \`stop_gpu\`.
 
 ## REST
 

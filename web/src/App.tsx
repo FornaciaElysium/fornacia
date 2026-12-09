@@ -21,6 +21,7 @@ const Outputs = lazy(() => import("./pages/app/Outputs"));
 const Account = lazy(() => import("./pages/app/Account"));
 const SafePage = lazy(() => import("./pages/app/Safe"));
 const Rent = lazy(() => import("./pages/app/Rent"));
+const Characters = lazy(() => import("./pages/app/Characters"));
 const NotFound = lazy(() => import("./pages/NotFound"));
 
 export default function App() {
@@ -45,6 +46,7 @@ export default function App() {
             <Route index element={<Forge />} />
             <Route path="outputs" element={<Outputs />} />
             <Route path="gpus" element={<Rent />} />
+            <Route path="characters" element={<Characters />} />
             <Route path="account" element={<Account />} />
             <Route path="safe" element={<SafePage />} />
           </Route>

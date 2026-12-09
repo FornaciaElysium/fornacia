@@ -17,5 +17,7 @@ ENV HF_HUB_OFFLINE=1
 # Installed here, after the weights, so that changing it never invalidates the 20 GB layer.
 RUN pip install --no-cache-dir "jinja2>=3.1.6" \
  && python -c "from transformers import AutoTokenizer as T; t=T.from_pretrained('/models/zimage/tokenizer'); t.apply_chat_template([{'role':'user','content':'hi'}], tokenize=False, add_generation_prompt=True); print('chat template ok')"
+# Characters (LoRAs) load through peft. Also after the weights, for the same reason.
+RUN pip install --no-cache-dir "peft>=0.17,<1"
 COPY wcommon.py handler.py ./
 CMD ["python", "-u", "handler.py"]

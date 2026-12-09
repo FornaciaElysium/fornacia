@@ -36,6 +36,18 @@ async function call<T>(method: string, path: string, body?: unknown, auth = fals
   return data;
 }
 
+/** A signed-in multipart upload (pictures). Same error handling as call(). */
+async function callForm<T>(path: string, form: FormData): Promise<T> {
+  const t = session.get();
+  const res = await fetch(`${API_URL}${path}`, { method: "POST", headers: t ? { authorization: `Bearer ${t}` } : {}, body: form });
+  const data = (await res.json().catch(() => ({}))) as T & { error?: string };
+  if (!res.ok) {
+    if (res.status === 401 && t && session.get() === t) session.set(null);
+    throw new ApiError(res.status, typeof data.error === "string" ? data.error : `request failed (${res.status})`);
+  }
+  return data;
+}
+
 /** Only http(s) URLs from the API ever reach an href or src: never javascript:, data: or the like. */
 export function safeUrl(u: unknown): string | undefined {
   if (typeof u !== "string") return undefined;
@@ -164,6 +176,23 @@ export interface Contest {
   leaders: GalleryEntry[];
   results: { week: number; startsAt: string; winners: ContestWinner[] }[];
 }
+export type CharacterStatus = "draft" | "training" | "ready" | "failed";
+export interface Character {
+  id: string;
+  name: string;
+  kind: "subject" | "style";
+  trigger: string;
+  /** What a subject is ("woman", "copper robot"); null for a style. */
+  classWord: string | null;
+  status: CharacterStatus;
+  images: { name: string; url: string }[];
+  imageCount: number;
+  previewUrl: string | null;
+  error: string | null;
+  trainingJob: string | null;
+  createdAt: string;
+  trainedAt: string | null;
+}
 export interface LikeState {
   likes: number;
   votes: number;
@@ -235,6 +264,17 @@ export const api = {
   report: (jobId: string, reason: string) => call<{ hidden: boolean }>("POST", `/v1/gallery/${encodeURIComponent(jobId)}/report`, { reason }, true),
   reviewQueue: () => call<{ entries: GalleryEntry[] }>("GET", "/v1/gallery/review", undefined, true).then((r) => r.entries),
   moderate: (jobId: string, hidden: boolean) => call<{ hidden: boolean }>("POST", `/v1/gallery/${encodeURIComponent(jobId)}/moderate`, { hidden }, true),
+  characters: () => call<{ characters: Character[]; trainPriceUsd: string }>("GET", "/v1/characters", undefined, true),
+  createCharacter: (name: string, kind: "subject" | "style", classWord?: string) =>
+    call<Character>("POST", "/v1/characters", { name, kind, ...(kind === "subject" ? { classWord } : {}), consent: true }, true),
+  addCharacterImages: (id: string, files: Blob[]) => {
+    const f = new FormData();
+    files.forEach((b, i) => f.append("images", b, `${i}.jpg`));
+    return callForm<Character>(`/v1/characters/${encodeURIComponent(id)}/images`, f);
+  },
+  removeCharacterImage: (id: string, name: string) => call<Character>("DELETE", `/v1/characters/${encodeURIComponent(id)}/images/${encodeURIComponent(name)}`, undefined, true),
+  trainCharacter: (id: string) => call<Character>("POST", `/v1/characters/${encodeURIComponent(id)}/train`, {}, true),
+  deleteCharacter: (id: string) => call<null>("DELETE", `/v1/characters/${encodeURIComponent(id)}`, undefined, true),
 };
 
 export interface GpuCapacity {

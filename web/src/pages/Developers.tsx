@@ -141,7 +141,7 @@ export default function Developers() {
             </Heading>
             <Lead>The MCP server gives coding agents tools to quote, generate, fetch jobs and rent GPUs. The skill file teaches them the rules: quote first, ask before spending, never print the key.</Lead>
             <ul className="flex flex-wrap gap-2 pt-2">
-              {["get_account", "list_models", "estimate_price", "generate", "get_job", "list_jobs", "get_receipt", "rent_gpu", "stop_gpu"].map((t) => (
+              {["get_account", "list_models", "estimate_price", "generate", "get_job", "list_jobs", "get_receipt", "list_characters", "rent_gpu", "stop_gpu"].map((t) => (
                 <li key={t} className="rounded-[2px] border border-seam bg-slate px-2 py-1 font-mono text-[12px] text-marble-2">
                   {t}
                 </li>

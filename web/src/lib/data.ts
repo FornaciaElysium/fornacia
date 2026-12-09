@@ -21,10 +21,10 @@ export const MODEL_META: Record<string, { blurb: string; unit: string; price: st
     maker: "Black Forest Labs",
   },
   "z-image-turbo": {
-    blurb: "Photoreal images in eight steps, in five aspect ratios. The cheapest output on the forge.",
+    blurb: "Photoreal images in eight steps, in five aspect ratios. Takes your trained characters. The cheapest output on the forge.",
     unit: "per image",
-    price: "$0.010 flat",
-    input: "prompt, aspect, seed",
+    price: "$0.010 flat, $0.015 with a character",
+    input: "prompt, aspect, seed, character",
     output: "PNG · 1:1 16:9 9:16 4:3 3:4",
     maker: "Tongyi-MAI",
   },
