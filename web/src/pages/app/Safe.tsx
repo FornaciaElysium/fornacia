@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { useAccount, useSwitchChain, useWalletClient } from "wagmi";
+import { useAccount, useSwitchChain } from "wagmi";
+import { getWalletClient } from "wagmi/actions";
 import { useConnectModal } from "@rainbow-me/rainbowkit";
-import { formatEther, getAddress, hashTypedData, isAddress, isHex, zeroAddress, type Address, type Hex } from "viem";
+import { BaseError, formatEther, getAddress, hashTypedData, isAddress, isHex, zeroAddress, type Address, type Hex } from "viem";
 import { Button, Chip, CopyButton, Label } from "../../components/ui";
 import { ELYSIUM } from "../../lib/config";
-import { elysium } from "../../lib/wallet";
+import { elysium, wagmiConfig } from "../../lib/wallet";
 import {
   callMatches,
   deploymentFromHyperEvm,
@@ -31,7 +32,15 @@ const field =
   "w-full rounded-[4px] border border-seam bg-basalt px-3.5 py-2.5 font-mono text-[13.5px] text-marble placeholder:text-marble-3 focus:border-marble-3 focus:outline-none";
 const SAFE_KEY = "fx.safe";
 const short = (a: string) => `${a.slice(0, 6)}…${a.slice(-4)}`;
-const errText = (e: unknown) => ((e as { shortMessage?: string }).shortMessage ?? (e as Error).message ?? String(e)).split("\n")[0]!;
+/** First line of the error, plus the revert reason, which viem puts on a later line. */
+const errText = (e: unknown) => {
+  const head = ((e as { shortMessage?: string }).shortMessage ?? (e as Error).message ?? String(e)).split("\n")[0]!;
+  const hit = e instanceof BaseError ? (e.walk((x) => typeof (x as { reason?: unknown }).reason === "string") as { reason?: string } | null) : null;
+  const reason = hit?.reason;
+  return reason && !head.includes(reason) ? `${head} ${reason}` : head;
+};
+/** Gas estimated on Elysium itself, so a wallet still pointed at another chain cannot get it wrong. */
+const withMargin = (g: bigint) => (g * 13n) / 10n;
 
 function Card({ title, children, aside }: { title: string; children: ReactNode; aside?: ReactNode }) {
   return (
@@ -56,15 +65,17 @@ function Err({ children }: { children: ReactNode }) {
 /** Connect, then make sure the wallet is on Elysium before it signs or sends anything. */
 function useElysiumWallet() {
   const { address, chainId } = useAccount();
-  const { data: wallet } = useWalletClient();
   const { switchChainAsync } = useSwitchChain();
   const { openConnectModal } = useConnectModal();
   const ready = async () => {
-    if (!address || !wallet) {
+    if (!address) {
       openConnectModal?.();
       throw new Error("connect a wallet first");
     }
     if (chainId !== ELYSIUM.id) await switchChainAsync({ chainId: ELYSIUM.id });
+    // A fresh client for Elysium: the one from before the switch is still bound to the old chain.
+    const wallet = await getWalletClient(wagmiConfig, { chainId: ELYSIUM.id, account: address });
+    if ((await wallet.getChainId()) !== ELYSIUM.id) throw new Error(`switch your wallet to Elysium (chain ${ELYSIUM.id}) and try again`);
     return { address, wallet };
   };
   return { address, ready };
@@ -115,14 +126,16 @@ function Deploy({ target, onDone, initialTx = "" }: { target: Address; onDone: (
     setBusy(true);
     try {
       const { address, wallet } = await ready();
-      const hash = await wallet.writeContract({
+      const call = {
         address: plan.d.factory,
         abi: factoryAbi,
         functionName: "createProxyWithNonce",
         args: [plan.d.singleton, plan.d.initializer, plan.d.saltNonce],
-        chain: elysium,
         account: address,
-      });
+      } as const;
+      await elysiumClient.simulateContract(call);
+      const gas = withMargin(await elysiumClient.estimateContractGas(call));
+      const hash = await wallet.writeContract({ ...call, chain: elysium, gas });
       const rc = await elysiumClient.waitForTransactionReceipt({ hash });
       if (rc.status !== "success") throw new Error(`deployment reverted (${hash})`);
       onDone();
@@ -372,8 +385,10 @@ function ProposalView({ p, owners, threshold, current, onChange, onDone }: { p: 
       const { address: me, wallet } = await ready();
       const tx = toSafeTx(p);
       const args = [tx.to, tx.value, tx.data, tx.operation, 0n, 0n, 0n, zeroAddress, zeroAddress, packSignatures(valid, threshold)] as const;
-      await elysiumClient.simulateContract({ address: p.safe, abi: safeAbi, functionName: "execTransaction", args, account: me });
-      const hash = await wallet.writeContract({ address: p.safe, abi: safeAbi, functionName: "execTransaction", args, chain: elysium, account: me });
+      const call = { address: p.safe, abi: safeAbi, functionName: "execTransaction", args, account: me } as const;
+      await elysiumClient.simulateContract(call);
+      const gas = withMargin(await elysiumClient.estimateContractGas(call));
+      const hash = await wallet.writeContract({ ...call, chain: elysium, gas });
       const rc = await elysiumClient.waitForTransactionReceipt({ hash });
       if (rc.status !== "success") throw new Error(`execution reverted (${hash})`);
       setDone(hash);
