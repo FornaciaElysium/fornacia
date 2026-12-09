@@ -6,9 +6,9 @@ import { Faq, GpuTable, QuoteDemo, TierTable } from "../components/blocks";
 
 const WAYS = [
   { t: "USDC by x402", d: "Per request, no account. HyperEVM or Elysium. The relayer pays the gas.", s: "live" as const, k: "Live" },
-  { t: `$${BRAND.ticker}`, d: "Top up in the token and receive 25% more credit. The token behind spent credit is burned.", s: "soon" as const, k: "At launch" },
-  { t: "HYPE or USDC credit", d: "Deposit once on Elysium, spend across models and GPUs, keep a balance.", s: "soon" as const, k: "At launch" },
-  { t: "Holder allowance", d: "Holders receive free output every day on the image and voice models.", s: "soon" as const, k: "At launch" },
+  { t: `$${BRAND.ticker}`, d: "Top up in the token and receive 25% more credit. The token behind spent credit is burned.", s: "live" as const, k: "Live" },
+  { t: "HYPE or USDC credit", d: "Deposit once on Elysium, spend across models and GPUs, keep a balance.", s: "live" as const, k: "Live" },
+  { t: "Holder allowance", d: "Holders receive free output every day on the image and voice models.", s: "live" as const, k: "Live" },
 ];
 
 export default function Pricing() {
