@@ -2,7 +2,7 @@
 
 Pay-per-output AI compute on [Elysium](https://fornacia.com). Run open models for images, video, 3D and voice, pay per output in USDC (or with credit), and let AI agents pay per request with [x402](https://www.x402.org/). A wallet signature is the only account.
 
-Live site: **https://fornacia.com** · API: **https://api.fornacia.com** · Agent instructions: [`/skill.md`](https://api.fornacia.com/skill.md) · OpenAPI: [`/v1/openapi.json`](https://api.fornacia.com/v1/openapi.json)
+Live site: **https://fornacia.com** · X: [@fornacia](https://x.com/fornacia) · API: **https://api.fornacia.com** · Agent instructions: [`/skill.md`](https://api.fornacia.com/skill.md) · OpenAPI: [`/v1/openapi.json`](https://api.fornacia.com/v1/openapi.json)
 
 ## Repository
 
