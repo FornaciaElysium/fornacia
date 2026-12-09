@@ -21,9 +21,12 @@ export interface PodGpu {
 
 export const POD_GPUS: PodGpu[] = [
   { id: "rtx3090", title: "RTX 3090", vramGb: 24, class: "consumer", providerIds: ["NVIDIA GeForce RTX 3090"], priceHr: 0.65 },
+  { id: "l4", title: "L4", vramGb: 24, class: "consumer", providerIds: ["NVIDIA L4"], priceHr: 0.89 },
   { id: "rtx4090", title: "RTX 4090", vramGb: 24, class: "consumer", providerIds: ["NVIDIA GeForce RTX 4090"], priceHr: 1.15 },
   { id: "rtx5090", title: "RTX 5090", vramGb: 32, class: "consumer", providerIds: ["NVIDIA GeForce RTX 5090"], priceHr: 1.79 },
+  { id: "a40", title: "A40", vramGb: 48, class: "pro", providerIds: ["NVIDIA A40"], priceHr: 0.79 },
   { id: "a6000", title: "RTX A6000", vramGb: 48, class: "pro", providerIds: ["NVIDIA RTX A6000"], priceHr: 0.89 },
+  { id: "l40", title: "L40", vramGb: 48, class: "pro", providerIds: ["NVIDIA L40"], priceHr: 1.09 },
   { id: "l40s", title: "L40S", vramGb: 48, class: "pro", providerIds: ["NVIDIA L40S"], priceHr: 1.42 },
   { id: "a100", title: "A100 80GB", vramGb: 80, class: "pro", providerIds: ["NVIDIA A100 80GB PCIe", "NVIDIA A100-SXM4-80GB"], priceHr: 2.79 },
   { id: "h100", title: "H100 80GB", vramGb: 80, class: "datacenter", providerIds: ["NVIDIA H100 80GB HBM3", "NVIDIA H100 PCIe"], priceHr: 5.59 },
@@ -168,6 +171,12 @@ export async function startPod(
     // (a pod the provider made anyway is found by name and terminated by reconcilePods)
     if (e instanceof NoCapacity) throw new JobError(503, `${g.title} has no free machines right now; try another GPU`);
     throw e;
+  }
+  // The machine may have landed on another cloud than the one priced: never run one at a loss.
+  if (info.costPerHr > g.priceHr * (1 - MIN_MARGIN)) {
+    await ctx.pods.terminate(info.ref);
+    await db.query(`UPDATE pods SET status='failed', end_reason='no capacity', ended_at=now() WHERE id=$1`, [id]);
+    throw new JobError(503, `${g.title} has no free machines at this price right now; try another GPU`);
   }
   // Billing starts when the provider starts charging us: now. Only while the row is still
   // 'starting': if the owner stopped it during create, the new machine is terminated at once.
