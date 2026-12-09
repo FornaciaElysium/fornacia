@@ -40,6 +40,10 @@ export const ROUTE_META: Record<string, Meta> = {
     title: `Roadmap · ${BRAND.name}`,
     description: `What is live on ${BRAND.name} today and what comes next, one milestone at a time.`,
   },
+  "/docs": {
+    title: `Docs · ${BRAND.name}`,
+    description: `How to use ${BRAND.name}: wallet sign-in, API keys, credits, every model and its inputs, the REST API, x402, MCP, GPU rental, the $${T} token and the contracts.`,
+  },
   "/contracts": {
     title: `Contract source · ${BRAND.name}`,
     description: `The full Solidity source of every ${BRAND.name} contract, with file hashes. Not yet deployed or audited.`,

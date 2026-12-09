@@ -13,6 +13,7 @@ const LINKS = [
   { to: "/models", label: "Models" },
   { to: "/gpus", label: "GPUs" },
   { to: "/developers", label: "Developers" },
+  { to: "/docs", label: "Docs" },
   { to: "/token", label: `$${BRAND.ticker}` },
   { to: "/pricing", label: "Pricing" },
   { to: "/ledger", label: "Ledger" },
@@ -124,6 +125,7 @@ const COLS = [
     title: "Build",
     links: [
       { to: "/developers", label: "Developers" },
+      { to: "/docs", label: "Documentation" },
       { href: `${API_URL}/v1/openapi.json`, label: "OpenAPI spec" },
       { href: `${API_URL}/skill.md`, label: "Agent skill.md" },
       { to: "/developers#x402", label: "x402 payments" },

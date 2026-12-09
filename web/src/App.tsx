@@ -11,6 +11,7 @@ const Pricing = lazy(() => import("./pages/Pricing"));
 const Ledger = lazy(() => import("./pages/Ledger"));
 const Roadmap = lazy(() => import("./pages/Roadmap"));
 const Contracts = lazy(() => import("./pages/Contracts"));
+const Docs = lazy(() => import("./pages/Docs"));
 const Terms = lazy(() => import("./pages/Legal").then((m) => ({ default: m.Terms })));
 const Privacy = lazy(() => import("./pages/Legal").then((m) => ({ default: m.Privacy })));
 const WalletRoot = lazy(() => import("./components/WalletRoot"));
@@ -34,6 +35,7 @@ export default function App() {
           <Route path="ledger" element={<Ledger />} />
           <Route path="roadmap" element={<Roadmap />} />
           <Route path="contracts" element={<Contracts />} />
+          <Route path="docs" element={<Docs />} />
           <Route path="terms" element={<Terms />} />
           <Route path="privacy" element={<Privacy />} />
           <Route path="app" element={<WalletRoot />}>
