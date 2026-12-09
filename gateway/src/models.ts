@@ -1,0 +1,93 @@
+import { z } from "zod";
+
+/**
+ * Phase-1 catalogue: open-weight models we host ourselves on serverless GPUs.
+ * Prices are per output in micro-USD of list price and are our own; tune them after
+ * measuring real GPU seconds per output.
+ */
+export interface ModelSpec {
+  id: string;
+  kind: "image" | "video" | "3d" | "audio";
+  title: string;
+  license: string;
+  input: z.ZodType<Record<string, unknown>>;
+  priceMicro: (input: Record<string, unknown>) => bigint;
+  freeEligible: boolean;
+  /** ISO date: until then only tiers with earlyAccess may use the model. */
+  earlyAccessUntil?: string;
+}
+
+const prompt = z.string().min(1).max(2000);
+const seed = z.number().int().min(0).max(2 ** 31 - 1).optional();
+
+export const models: ModelSpec[] = [
+  {
+    id: "flux-schnell",
+    kind: "image",
+    title: "FLUX.1 schnell",
+    license: "Apache-2.0",
+    input: z.object({
+      prompt,
+      width: z.number().int().min(256).max(1536).default(1024),
+      height: z.number().int().min(256).max(1536).default(1024),
+      seed,
+    }),
+    // Measured on RunPod (A40, 2026-12-09): 5-6 s of GPU per 1 MP image, ~8 s at 1.5 MP, 19 s cold
+    // start. A lone job bills about 30 s ($0.010 on A40, up to $0.016 on L40S); back-to-back about 7 s.
+    priceMicro: (i) => (Number(i.width) * Number(i.height) > 1024 * 1024 ? 16_000n : 12_000n),
+    freeEligible: true,
+  },
+  {
+    id: "z-image-turbo",
+    kind: "image",
+    title: "Z-Image Turbo",
+    license: "Apache-2.0",
+    // Measured on RunPod (A40, 2026-12-08): ~9.6 s of GPU per ~1 MP image, 19 s cold start.
+    // A lone job bills about 30 s ($0.010); back-to-back jobs about 10 s ($0.0033).
+    input: z.object({ prompt, aspect: z.enum(["1:1", "16:9", "9:16", "4:3", "3:4"]).default("1:1"), seed }),
+    priceMicro: () => 10_000n,
+    freeEligible: true,
+  },
+  {
+    id: "wan-video-small",
+    kind: "video",
+    title: "Wan 2.1 (1.3B), 480p",
+    license: "Apache-2.0",
+    input: z.object({
+      prompt,
+      seconds: z.number().int().min(2).max(5).default(5),
+      aspect: z.enum(["16:9", "9:16"]).default("16:9"),
+      seed,
+    }),
+    // Per second of video. Measured on RunPod (RTX 4090, 2026-12-08): 2 s took 61 s of GPU,
+    // 5 s took 168 s, i.e. about $0.027 and $0.060 with start-up and idle time included.
+    priceMicro: (i) => 30_000n * BigInt(Number(i.seconds)),
+    freeEligible: false,
+  },
+  {
+    id: "trellis-3d",
+    kind: "3d",
+    title: "TRELLIS image-to-3D",
+    license: "MIT",
+    // imageUrl: public https only (the worker refuses anything else, so fail before any GPU time)
+    input: z.object({ imageUrl: z.string().url().startsWith("https://"), seed }),
+    // Measured on RunPod (RTX 4090, 2026-12-08): 23-30 s of GPU per model, plus ~76 s to load
+    // the pipeline on a cold worker. A lone job bills about $0.035, back-to-back jobs about $0.008.
+    priceMicro: () => 50_000n,
+    freeEligible: false,
+  },
+  {
+    id: "chatterbox-tts",
+    kind: "audio",
+    title: "Chatterbox TTS",
+    license: "MIT",
+    // voiceUrl: public https only (the worker refuses anything else, so fail before any GPU time)
+    input: z.object({ text: z.string().min(1).max(5000), voiceUrl: z.string().url().startsWith("https://").optional() }),
+    // per started 1,000 characters. Measured 2026-12-08: ~26 s of GPU per 1,000 chars,
+    // $0.004-0.012 depending on the GPU RunPod assigns, so $0.02 keeps a margin on all of them.
+    priceMicro: (i) => 20_000n * BigInt(Math.ceil(String(i.text).length / 1000)),
+    freeEligible: true,
+  },
+];
+
+export const modelById = new Map(models.map((m) => [m.id, m]));

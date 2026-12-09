@@ -1,0 +1,463 @@
+import { Hono, type Context } from "hono";
+import { cors } from "hono/cors";
+import { bodyLimit } from "hono/body-limit";
+import { createReadStream } from "node:fs";
+import { stat } from "node:fs/promises";
+import { join } from "node:path";
+import { Readable } from "node:stream";
+import type { Hex } from "viem";
+import { AuthError, authenticate, createApiKey, issueNonce, signIn, siweStatement, type Principal, type SignatureVerifier } from "./auth.ts";
+import { brand } from "./brand.ts";
+import { InsufficientCredits, getBalance } from "./ledger.ts";
+import { createJob, JobError, listJobs, pollJob, type Ctx } from "./jobs.ts";
+import { models } from "./models.ts";
+import { loadThresholds, PERKS, TIER_ORDER, type TierStatus } from "./tiers.ts";
+import { receiptProof } from "./workers/receipts.ts";
+import { stakedOf } from "./workers/tokenIndexer.ts";
+import { latestYield } from "./workers/yield.ts";
+import { capacity, podRow, podView, POD_GPUS, POD_IMAGES, startPod, stopPod, type PodCtx, type PodRow } from "./pods.ts";
+import { checkSignature, checkUploadToken, contentTypeOf, jobDir, saveFile, validJobId, validName } from "./files.ts";
+import { mcpHandler, modelCatalogue, quote } from "./mcp.ts";
+import { openApi } from "./openapi.ts";
+import { skillMarkdown } from "./skill.ts";
+import { cachedStats } from "./stats.ts";
+import { isX402Job, payAndRun, PaymentError, priceOf, requirements, X402_VERSION, type Rail } from "./x402.ts";
+
+type Env = { Variables: { who: Principal } };
+
+const usd = (micro: bigint | string) => (Number(micro) / 1e6).toFixed(6);
+const priceUsd = (p1e18: bigint) => (Number(p1e18 / 10n ** 6n) / 1e12).toPrecision(6);
+
+function tierView(t: TierStatus) {
+  return {
+    tier: t.tier,
+    title: t.perks.title,
+    heldTokens: t.heldTokens.toString(),
+    perks: { ...t.perks, freeDailyUsd: usd(t.perks.freeDailyMicro), freeDailyMicro: undefined },
+    next: t.next ? { tier: t.next.tier, tokensMore: t.next.tokensMore.toString() } : null,
+  };
+}
+
+/** Fixed one-minute windows per user; the limit comes from the user's tier. */
+function rateLimiter() {
+  const hits = new Map<number, { window: number; n: number }>();
+  return (userId: number, limit: number): boolean => {
+    const window = Math.floor(Date.now() / 60_000);
+    const h = hits.get(userId);
+    if (!h || h.window !== window) {
+      hits.set(userId, { window, n: 1 });
+      if (hits.size > 100_000) hits.clear();
+      return true;
+    }
+    h.n++;
+    return h.n <= limit;
+  };
+}
+
+/**
+ * Client IP for per-IP limits. Behind our proxy (the only way in: the port is bound to localhost)
+ * X-Real-IP is set by the proxy itself; X-Forwarded-For's last hop is the proxy's view.
+ */
+export function clientIp(h: (name: string) => string | undefined): string {
+  const real = h("x-real-ip")?.trim();
+  if (real) return real;
+  const xff = h("x-forwarded-for");
+  if (xff) return xff.split(",").pop()!.trim();
+  return "local";
+}
+
+function ipLimiter(limit: number) {
+  const hits = new Map<string, { window: number; n: number }>();
+  return (ip: string): boolean => {
+    const window = Math.floor(Date.now() / 60_000);
+    const h = hits.get(ip);
+    if (!h || h.window !== window) {
+      if (hits.size > 200_000) hits.clear();
+      hits.set(ip, { window, n: 1 });
+      return true;
+    }
+    return ++h.n <= limit;
+  };
+}
+
+export function buildApp(ctx: Ctx, verify: SignatureVerifier, opts: { mcpWaitMs?: number; x402?: Rail | Rail[] } = {}) {
+  const app = new Hono<Env>();
+  const { db, cfg } = ctx;
+
+  app.onError((err, c) => {
+    if (err instanceof JobError) return c.json({ error: err.message }, err.status);
+    if (err instanceof InsufficientCredits) {
+      return c.json({ error: "insufficient credits", neededUsd: usd(err.needed), availableUsd: usd(err.available) }, 402);
+    }
+    if (err instanceof AuthError) return c.json({ error: err.message }, 401);
+    console.error(err);
+    return c.json({ error: "internal error" }, 500);
+  });
+
+  const origins = cfg.CORS_ORIGINS.split(",").map((o) => o.trim()).filter(Boolean);
+  if (origins.length) {
+    app.use("/v1/*", cors({ origin: origins, allowHeaders: ["authorization", "content-type"], allowMethods: ["GET", "POST", "DELETE", "OPTIONS"], maxAge: 600 }));
+    // the website reads the x402 status (networks, treasury); paying stays server-to-server
+    app.use("/x402", cors({ origin: origins, allowMethods: ["GET", "OPTIONS"], maxAge: 600 }));
+  }
+
+  // Requests are small JSON; only worker uploads (checked against MAX_UPLOAD_MB in their route) are big.
+  const smallBody = bodyLimit({ maxSize: 256 * 1024, onError: (c) => c.json({ error: "request body too large" }, 413) });
+  app.use("*", async (c, next) => (c.req.method === "PUT" && c.req.path.startsWith("/v1/upload/") ? next() : smallBody(c, next)));
+
+  // per-IP limit on everything except worker uploads (those carry a per-job token)
+  const ipAllow = ipLimiter(cfg.IP_RATE_PER_MIN);
+  app.use("*", async (c, next) => {
+    if (c.req.method === "PUT" && c.req.path.startsWith("/v1/upload/")) return next();
+    if (!ipAllow(clientIp((n) => c.req.header(n)))) {
+      c.header("retry-after", "60");
+      return c.json({ error: "too many requests from this address" }, 429);
+    }
+    return next();
+  });
+
+  // ---------------------------------------------------------------- public
+  app.get("/v1/health", (c) => c.json({ ok: true, name: brand.name, provider: ctx.provider.name, freeOutputs: ctx.providerHealthy() }));
+
+  app.get("/v1/models", (c) => c.json({ models: modelCatalogue(ctx) }));
+
+  /** The list price of one output, without running it. */
+  app.post("/v1/quote", async (c) => {
+    const body = (await c.req.json().catch(() => null)) as { model?: string; input?: unknown } | null;
+    if (!body?.model) throw new JobError(400, "model required");
+    return c.json(quote(body.model, body.input));
+  });
+
+  app.get("/v1/openapi.json", (c) => c.json(openApi(cfg.PUBLIC_ORIGIN)));
+
+  /** Usage in public: outputs, rental hours, burns, receipt roots and Earn, each with its onchain tx. */
+  const stats = cachedStats(db, cfg);
+  app.get("/v1/stats", async (c) => c.json(await stats()));
+
+  // Instructions for coding agents (Claude Code, Codex, Cursor...): how to call us and when to ask first.
+  app.get("/skill.md", (c) => {
+    c.header("content-type", "text/markdown; charset=utf-8");
+    c.header("cache-control", "public, max-age=300");
+    return c.body(skillMarkdown(cfg.PUBLIC_ORIGIN));
+  });
+
+  app.get("/v1/pricing", (c) =>
+    c.json({
+      unit: "USD (list price)",
+      depositBonusBps: cfg.CREDIT_BONUS_BPS,
+      tokenPaymentBonusBps: cfg.TOKEN_PAY_BONUS_BPS,
+      examples: models.map((m) => {
+        // the cheapest valid input, so "from" really is the lowest price
+        const sample =
+          m.kind === "3d" ? { imageUrl: "https://example.com/a.png" }
+          : m.kind === "audio" ? { text: "x" }
+          : m.kind === "video" ? { prompt: "x", seconds: 2 }
+          : { prompt: "x" };
+        const base = m.input.safeParse(sample);
+        return { model: m.id, fromUsd: base.success ? usd(m.priceMicro(base.data)) : null };
+      }),
+    }),
+  );
+
+  app.get("/v1/tiers", async (c) => {
+    const s = await loadThresholds(db);
+    const usdFor = { holder: cfg.TIER_HOLDER_USD, pro: cfg.TIER_PRO_USD, elite: cfg.TIER_ELITE_USD } as const;
+    return c.json({
+      basis: `lowest balance held over the last ${cfg.TIER_HOLD_HOURS}h; token amounts follow the ${cfg.TIER_PRICE_DAYS}-day average price, recomputed daily`,
+      priceUsd: s ? priceUsd(s.current.priceUsd1e18) : null,
+      computedAt: s ? new Date(s.current.computedAt * 1000).toISOString() : null,
+      tiers: TIER_ORDER.map((id) => ({
+        id,
+        title: PERKS[id].title,
+        usd: id === "none" ? 0 : usdFor[id],
+        tokens: id === "none" ? "0" : s ? s.current[id].toString() : null,
+        perks: { ...PERKS[id], freeDailyUsd: usd(PERKS[id].freeDailyMicro), freeDailyMicro: undefined },
+      })),
+    });
+  });
+
+  app.post("/v1/auth/nonce", async (c) =>
+    c.json({ nonce: await issueNonce(db), domain: cfg.SIWE_DOMAIN, chainId: cfg.CHAIN_ID, statement: siweStatement() }),
+  );
+
+  app.post("/v1/auth/verify", async (c) => {
+    const body = (await c.req.json().catch(() => ({}))) as { message?: string; signature?: string };
+    if (!body.message || !body.signature) throw new AuthError("message and signature required");
+    const { token, user } = await signIn(db, cfg, verify, body.message, body.signature as Hex);
+    return c.json({ token, wallet: user.wallet });
+  });
+
+  // Result files: signed, expiring links (no login needed, so they can be shared or embedded).
+  app.get("/v1/files/:jobId/:name", async (c) => {
+    const { jobId, name } = c.req.param();
+    if (!validJobId(jobId) || !validName(name)) return c.json({ error: "not found" }, 404);
+    if (!checkSignature(cfg, jobId, name, c.req.query("exp") ?? "", c.req.query("sig") ?? "")) return c.json({ error: "link expired or invalid" }, 403);
+    const path = join(jobDir(cfg, jobId), name);
+    const st = await stat(path).catch(() => null);
+    if (!st?.isFile()) return c.json({ error: "not found (results are kept for " + cfg.FILE_RETENTION_DAYS + " days)" }, 404);
+    return new Response(Readable.toWeb(createReadStream(path)) as ReadableStream, {
+      headers: {
+        "content-type": contentTypeOf(name),
+        "content-length": String(st.size),
+        "cache-control": "private, max-age=3600",
+        "x-content-type-options": "nosniff",
+        "content-disposition": `inline; filename="${name}"`,
+      },
+    });
+  });
+
+  // Workers upload large results here with the per-job token they were given.
+  // bodyLimit also stops chunked bodies that carry no content-length
+  const uploadLimit = bodyLimit({ maxSize: cfg.MAX_UPLOAD_MB * 1024 * 1024, onError: (c) => c.json({ error: "too large" }, 413) });
+  app.put("/v1/upload/:jobId/:name", uploadLimit, async (c) => {
+    const { jobId, name } = c.req.param();
+    if (!validJobId(jobId) || !validName(name)) return c.json({ error: "bad name" }, 400);
+    if (!checkUploadToken(cfg, jobId, c.req.header("x-upload-token") ?? "")) return c.json({ error: "forbidden" }, 403);
+    const job = await db.query(`SELECT status FROM jobs WHERE id = $1`, [jobId]);
+    // "queued" too: a fast worker can finish before the gateway has stored the provider reference.
+    const st = job.rows[0]?.status;
+    if (st !== "running" && st !== "queued") return c.json({ error: "job is not running" }, 409);
+    const max = cfg.MAX_UPLOAD_MB * 1024 * 1024;
+    if (Number(c.req.header("content-length") ?? 0) > max) return c.json({ error: "too large" }, 413);
+    const data = Buffer.from(await c.req.arrayBuffer());
+    if (data.length > max) return c.json({ error: "too large" }, 413);
+    const f = await saveFile(cfg, jobId, name, data);
+    return c.json(f, 201);
+  });
+
+  /** The GPU catalogue with list prices, also while rental is closed (for the website). */
+  app.get("/v1/gpus", (c) =>
+    c.json({
+      open: Boolean(ctx.pods),
+      gpus: POD_GPUS.map((g) => ({ id: g.id, title: g.title, vramGb: g.vramGb, class: g.class, priceUsdHr: g.priceHr.toFixed(2) })),
+    }),
+  );
+
+  /** GPU rental: every GPU with our price, whether it can start now, and the hours left in its budget. */
+  app.get("/v1/capacity", async (c) => {
+    if (!ctx.pods) return c.json({ error: "GPU rental is not open yet" }, 404);
+    return c.json({ gpus: await capacity(ctx as PodCtx), images: Object.keys(POD_IMAGES) });
+  });
+
+  /** GPU Yield: today's budget and what a million staked tokens receive per day. */
+  app.get("/v1/yield", async (c) => {
+    const y = await latestYield(db);
+    return c.json({
+      staking: cfg.STAKING_ADDRESS ?? null,
+      revenueShareBps: cfg.YIELD_REVENUE_BPS,
+      capDays: cfg.YIELD_CAP_DAYS,
+      latest: y && {
+        day: new Date(y.day * 86_400_000).toISOString().slice(0, 10),
+        budgetUsd: usd(y.budgetMicro),
+        stakers: y.stakers,
+        totalStakedTokens: (y.totalStaked / 10n ** 18n).toString(),
+        usdPerMillionTokensPerDay: usd(y.microPerMillionTokens),
+      },
+    });
+  });
+
+  /** Earn: a wallet's HYPE allocation, what it has claimed and the proof to claim the rest. */
+  app.get("/v1/earn/:wallet", async (c) => {
+    const w = c.req.param("wallet");
+    if (!/^0x[0-9a-fA-F]{40}$/.test(w)) return c.json({ error: "bad address" }, 400);
+    if (!ctx.earnStatus) return c.json({ error: "earn is not live yet" }, 404);
+    const s = await ctx.earnStatus(w);
+    return s ? c.json(s) : c.json({ error: "earn is not live yet" }, 404);
+  });
+
+  // ---------------------------------------------------------------- authenticated
+  const authed = new Hono<Env>();
+  const allow = rateLimiter();
+  const requireAuth = async (c: Context<Env>, next: () => Promise<void>) => {
+    const h = c.req.header("authorization");
+    const who = await authenticate(db, h?.startsWith("Bearer ") ? h.slice(7) : undefined);
+    if (!who) return c.json({ error: "unauthorized" }, 401);
+    const t = await ctx.tierOf(who.user.wallet);
+    if (!allow(who.user.id, t.perks.requestsPerMinute)) {
+      c.header("retry-after", "60");
+      return c.json({ error: `rate limit: ${t.perks.requestsPerMinute} requests per minute on the ${t.perks.title} tier` }, 429);
+    }
+    c.set("who", who);
+    await next();
+  };
+  authed.use("*", requireAuth);
+
+  const sessionOnly = (c: Context<Env>) => {
+    if (c.get("who").apiKeyId != null) throw new JobError(403, "use a wallet session for this");
+  };
+
+  const account = async (who: Principal) => {
+    const b = await getBalance(db, who.user.id);
+    const t = await ctx.tierOf(who.user.wallet);
+    return {
+      wallet: who.user.wallet,
+      balanceUsd: usd(b.totalMicro),
+      tokenBackedUsd: usd(b.tokenMicro),
+      gpuYieldUsd: usd(b.yieldMicro),
+      stakedTokens: ((await stakedOf(db, who.user.wallet)) / 10n ** 18n).toString(),
+      tier: tierView(t),
+      deposit: { contract: cfg.CREDITS_ADDRESS ?? null, account: who.user.depositTag, chainId: cfg.CHAIN_ID },
+    };
+  };
+
+  authed.get("/me", async (c) => c.json(await account(c.get("who"))));
+
+  authed.post("/keys", async (c) => {
+    sessionOnly(c);
+    const body = (await c.req.json().catch(() => ({}))) as { label?: string; dailyCapUsd?: number };
+    const d = body.dailyCapUsd;
+    if (d != null && !(typeof d === "number" && Number.isFinite(d) && d >= 0 && d <= 1_000_000)) throw new JobError(400, "dailyCapUsd must be a number from 0 to 1000000");
+    const cap = typeof d === "number" ? BigInt(Math.round(d * 1e6)) : null;
+    const k = await createApiKey(db, c.get("who").user.id, String(body.label ?? "").slice(0, 64), cap);
+    return c.json({ id: k.id, key: k.key, note: "Shown once. Store it now." }, 201);
+  });
+
+  authed.get("/keys", async (c) => {
+    sessionOnly(c);
+    const { rows } = await db.query(
+      `SELECT id, prefix, label, daily_cap_micro, revoked_at FROM api_keys WHERE user_id = $1 ORDER BY id`,
+      [c.get("who").user.id],
+    );
+    return c.json({
+      keys: rows.map((r) => ({
+        id: Number(r.id),
+        prefix: r.prefix,
+        label: r.label,
+        dailyCapUsd: r.daily_cap_micro == null ? null : usd(String(r.daily_cap_micro)),
+        revoked: r.revoked_at != null,
+      })),
+    });
+  });
+
+  authed.delete("/keys/:id", async (c) => {
+    sessionOnly(c);
+    await db.query(`UPDATE api_keys SET revoked_at = now() WHERE id = $1 AND user_id = $2 AND revoked_at IS NULL`, [
+      Number(c.req.param("id")),
+      c.get("who").user.id,
+    ]);
+    return c.body(null, 204);
+  });
+
+  authed.post("/generate", async (c) => {
+    const body = (await c.req.json().catch(() => null)) as { model?: string; input?: unknown; useFree?: boolean } | null;
+    if (!body?.model) throw new JobError(400, "model required");
+    const job = await createJob(ctx, c.get("who"), body.model, body.input, body.useFree !== false);
+    return c.json(job, 202);
+  });
+
+  authed.get("/jobs", async (c) => c.json({ jobs: await listJobs(ctx, c.get("who").user.id, Number(c.req.query("limit") ?? 50)) }));
+
+  /** Receipt of one of the caller's jobs: the leaf holds their wallet, so it is not public. */
+  authed.get("/receipts/job/:id", async (c) => {
+    const p = await receiptProof(db, c.req.param("id"), c.get("who").user.id);
+    return p ? c.json(p) : c.json({ error: "not found" }, 404);
+  });
+
+  authed.get("/jobs/:id", async (c) => {
+    const j = await pollJob(ctx, c.req.param("id"), c.get("who").user.id);
+    return j ? c.json(j) : c.json({ error: "not found" }, 404);
+  });
+
+  // ---------------------------------------------------------------- GPU rental
+  const podsOn = () => {
+    if (!ctx.pods) throw new JobError(404, "GPU rental is not open yet");
+    return ctx as PodCtx;
+  };
+
+  authed.post("/pods", async (c) => {
+    const pc = podsOn();
+    const body = (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
+    return c.json(await startPod(pc, c.get("who"), body), 201);
+  });
+
+  authed.get("/pods", async (c) => {
+    const pc = podsOn();
+    const { rows } = await db.query(`SELECT * FROM pods WHERE user_id = $1 ORDER BY created_at DESC LIMIT 50`, [c.get("who").user.id]);
+    const out = [];
+    for (const r of rows) out.push(await podView(pc, r as unknown as PodRow));
+    return c.json({ pods: out });
+  });
+
+  authed.get("/pods/:id", async (c) => {
+    const pc = podsOn();
+    const r = await podRow(db, c.req.param("id"), c.get("who").user.id);
+    return r ? c.json(await podView(pc, r)) : c.json({ error: "not found" }, 404);
+  });
+
+  authed.delete("/pods/:id", async (c) => {
+    const pc = podsOn();
+    const r = await podRow(db, c.req.param("id"), c.get("who").user.id);
+    if (!r) return c.json({ error: "not found" }, 404);
+    if (r.status === "starting" || r.status === "running") await stopPod(pc, r, "stopped by owner");
+    return c.json(await podView(pc, (await podRow(db, r.id))!, null));
+  });
+
+  app.route("/v1", authed);
+
+  // ---------------------------------------------------------------- x402 (pay per request, no account)
+  const rails: Rail[] = opts.x402 ? (Array.isArray(opts.x402) ? opts.x402 : [opts.x402]) : [];
+  app.get("/x402", async (c) => {
+    if (!rails.length) return c.json({ enabled: false });
+    const minGas = BigInt(Math.round(cfg.X402_MIN_RELAYER_HYPE * 1e18));
+    const networks = await Promise.all(
+      rails.map(async (r) => {
+        const gas = await r.relayerGasWei().catch(() => null);
+        return {
+          network: r.network,
+          name: r.label,
+          scheme: r.scheme,
+          asset: r.asset,
+          relayer: r.relayer,
+          relayerGasHype: gas == null ? null : (Number(gas) / 1e18).toFixed(4),
+          paused: gas == null || gas < minGas,
+        };
+      }),
+    );
+    return c.json({ enabled: true, x402Version: X402_VERSION, payTo: cfg.X402_PAY_TO, networks });
+  });
+
+  app.post("/x402/generate", async (c) => {
+    if (!rails.length) return c.json({ error: "x402 is not enabled" }, 404);
+    const body = (await c.req.json().catch(() => null)) as { model?: string; input?: unknown } | null;
+    if (!body?.model) throw new JobError(400, "model required");
+    const price = priceOf(body.model, body.input); // 400/404 before asking for money
+    const accepts = rails.map((r) => requirements(cfg, r, body.model!, price));
+    const header = c.req.header("x-payment");
+    if (!header) return c.json({ x402Version: X402_VERSION, error: "X-PAYMENT header is required", accepts }, 402);
+    try {
+      const r = await payAndRun(ctx, rails, header, body.model, body.input);
+      c.header("x-payment-response", Buffer.from(JSON.stringify(r.payment)).toString("base64"));
+      return c.json({ ...r.job, poll: `${cfg.PUBLIC_ORIGIN}/x402/jobs/${r.job.id}` }, 202);
+    } catch (e) {
+      if (e instanceof PaymentError) return c.json({ x402Version: X402_VERSION, error: e.message, accepts }, e.status);
+      throw e;
+    }
+  });
+
+  app.get("/x402/jobs/:id", async (c) => {
+    const id = c.req.param("id");
+    if (!validJobId(id) || !(await isX402Job(ctx, id))) return c.json({ error: "not found" }, 404);
+    return c.json(await pollJob(ctx, id));
+  });
+
+  // ---------------------------------------------------------------- MCP (Streamable HTTP, stateless)
+  const mcp = mcpHandler({ ctx, account, waitMs: opts.mcpWaitMs });
+  app.use("/mcp", async (c, next) => {
+    // DNS-rebinding guard from the MCP spec: browsers may only call from allowed origins.
+    const origin = c.req.header("origin");
+    if (origin && !origins.includes(origin)) return c.json({ error: "origin not allowed" }, 403);
+    if (c.req.method !== "POST") {
+      c.header("allow", "POST");
+      return c.json({ error: "use POST with a JSON-RPC message (this server does not stream)" }, 405);
+    }
+    return next();
+  });
+  app.post("/mcp", requireAuth, async (c) => {
+    const msg = await c.req.json().catch(() => undefined);
+    if (msg === undefined) return c.json({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "parse error" } }, 400);
+    if (Array.isArray(msg)) return c.json({ jsonrpc: "2.0", id: null, error: { code: -32600, message: "batches are not supported" } }, 400);
+    const out = await mcp(msg as Parameters<typeof mcp>[0], c.get("who"));
+    return out ? c.json(out) : c.body(null, 202);
+  });
+  return app;
+}

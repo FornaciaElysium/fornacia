@@ -1,0 +1,28 @@
+{
+  "name": "gpu-gateway",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "tsx watch --env-file=.env src/server.ts",
+    "start": "tsx --env-file=.env src/server.ts",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@electric-sql/pglite": "^0.6.2",
+    "@hono/node-server": "^2.1.11",
+    "@openzeppelin/merkle-tree": "^1.0.8",
+    "hono": "^5.0.0",
+    "pg": "^8.23.1",
+    "viem": "^2.58.10",
+    "zod": "^4.6.7",
+    "tsx": "^4.23.15"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "@types/pg": "^8.23.1",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
+  }
+}

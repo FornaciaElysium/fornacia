@@ -1,0 +1,24 @@
+# dependencies and build output
+node_modules/
+dist/
+dist-local/
+*.tsbuildinfo
+contracts/cache/
+contracts/out/
+contracts/broadcast/
+# Foundry libraries are submodules (see .gitmodules); their working trees are not tracked here
+contracts/lib/
+
+# secrets and local state: never commit
+.env
+.env.*
+!.env.example
+!web/.env.production
+*.pem
+*.key
+gateway/data/
+
+# local artefacts
+*.log
+gateway/x402-*.png
+RISET-*.md

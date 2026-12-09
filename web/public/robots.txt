@@ -1,0 +1,6 @@
+User-agent: *
+Allow: /
+Disallow: /app
+Disallow: /_p/
+
+Sitemap: https://fornacia.com/sitemap.xml

@@ -1,0 +1,159 @@
+import { API_URL } from "./config";
+
+export class ApiError extends Error {
+  status: number;
+  constructor(status: number, message: string) {
+    super(message);
+    this.status = status;
+  }
+}
+
+const TOKEN_KEY = "fx.session";
+export const session = {
+  get: () => (typeof localStorage === "undefined" ? null : localStorage.getItem(TOKEN_KEY)),
+  set: (t: string | null) => (t ? localStorage.setItem(TOKEN_KEY, t) : localStorage.removeItem(TOKEN_KEY)),
+};
+
+async function call<T>(method: string, path: string, body?: unknown, auth = false): Promise<T> {
+  const headers: Record<string, string> = {};
+  if (body !== undefined) headers["content-type"] = "application/json";
+  const t = session.get();
+  if (auth && t) headers.authorization = `Bearer ${t}`;
+  const res = await fetch(`${API_URL}${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+  const data = (await res.json().catch(() => ({}))) as T & { error?: string };
+  if (!res.ok) {
+    if (res.status === 401 && auth) session.set(null);
+    throw new ApiError(res.status, data.error ?? `request failed (${res.status})`);
+  }
+  return data;
+}
+
+// ---- public data
+export type ModelKind = "image" | "video" | "3d" | "audio";
+export interface SchemaProp {
+  type?: string;
+  default?: unknown;
+  minimum?: number;
+  maximum?: number;
+  enum?: string[];
+  maxLength?: number;
+}
+export interface Model {
+  id: string;
+  kind: ModelKind;
+  title: string;
+  license: string;
+  freeForHolders: boolean;
+  available: boolean;
+  inputSchema: { properties: Record<string, SchemaProp>; required?: string[] };
+}
+export interface Pricing {
+  unit: string;
+  depositBonusBps: number;
+  tokenPaymentBonusBps: number;
+  examples: { model: string; fromUsd: string | null }[];
+}
+export interface Stats {
+  generatedAt: string;
+  outputs: { total: number; last24h: number; free: number; paidUsd: string; byModel: Record<string, number> };
+  gpuRental: { machines: number; hours: string; billedUsd: string };
+  wallets: number;
+  burned: { batches: number; tokens: string; lastTx: string | null };
+  receipts: { roots: number; jobsSealed: number; last: unknown };
+  earn: unknown;
+  chain: { chainId: number; contracts: Record<string, string | null> };
+}
+export interface TierPerks {
+  id: string;
+  title: string;
+  freeDailyUsd: string;
+  requestsPerMinute: number;
+  concurrentJobs: number;
+  priority: boolean;
+  gpuClasses: string[];
+  earlyAccess: boolean;
+}
+export interface Tiers {
+  basis: string;
+  priceUsd: string | null;
+  computedAt: string | null;
+  tiers: { id: string; title: string; usd: number; tokens: string | null; perks: TierPerks }[];
+}
+export interface Gpu {
+  id: string;
+  title: string;
+  vramGb: number;
+  class: string;
+  priceUsdHr: string;
+}
+export interface X402Status {
+  enabled: boolean;
+  payTo?: string;
+  networks?: { network: string; name: string; scheme: string; asset: string; relayer: string; relayerGasHype: string | null; paused: boolean }[];
+}
+
+// ---- account data
+export interface Account {
+  wallet: string;
+  balanceUsd: string;
+  tokenBackedUsd: string;
+  gpuYieldUsd: string;
+  stakedTokens: string;
+  tier: { tier: string; title: string; heldTokens: string; perks: TierPerks; next: { tier: string; tokensMore: string } | null };
+  deposit: { contract: string | null; account: string; chainId: number };
+}
+export interface JobFile {
+  name: string;
+  bytes?: number;
+  url: string;
+  contentType?: string;
+}
+export interface Job {
+  id: string;
+  model: string;
+  status: string; // queued | running | done | failed
+  costMicro: string;
+  paidWith: string;
+  output: unknown;
+  files: JobFile[];
+  error: string | null;
+  createdAt: string;
+  finishedAt: string | null;
+}
+export interface ApiKey {
+  id: number;
+  label: string;
+  prefix: string;
+  dailyCapUsd: string | null;
+  revoked: boolean;
+}
+
+export const api = {
+  models: () => call<{ models: Model[] }>("GET", "/v1/models").then((r) => r.models),
+  pricing: () => call<Pricing>("GET", "/v1/pricing"),
+  stats: () => call<Stats>("GET", "/v1/stats"),
+  tiers: () => call<Tiers>("GET", "/v1/tiers"),
+  gpus: () => call<{ open: boolean; gpus: Gpu[] }>("GET", "/v1/gpus"),
+  x402: () => call<X402Status>("GET", "/x402"),
+  quote: (model: string, input: unknown) => call<{ model: string; priceUsd: string; freeEligible: boolean }>("POST", "/v1/quote", { model, input }),
+
+  nonce: () => call<{ nonce: string; domain: string; chainId: number; statement: string }>("POST", "/v1/auth/nonce"),
+  verify: (message: string, signature: string) => call<{ token: string; wallet: string }>("POST", "/v1/auth/verify", { message, signature }),
+
+  me: () => call<Account>("GET", "/v1/me", undefined, true),
+  generate: (model: string, input: unknown, useFree = true) => call<Job>("POST", "/v1/generate", { model, input, useFree }, true),
+  jobs: (limit = 50) => call<{ jobs: Job[] }>("GET", `/v1/jobs?limit=${limit}`, undefined, true).then((r) => r.jobs),
+  job: (id: string) => call<Job>("GET", `/v1/jobs/${id}`, undefined, true),
+  keys: () => call<{ keys: ApiKey[] }>("GET", "/v1/keys", undefined, true).then((r) => r.keys),
+  createKey: (label: string, dailyCapUsd?: number) => call<{ id: number; key: string }>("POST", "/v1/keys", { label, dailyCapUsd }, true),
+  revokeKey: (id: number) => call<Record<string, never>>("DELETE", `/v1/keys/${id}`, undefined, true),
+};
+
+/** "$0.012" for small amounts, "$1,234.50" for large ones. */
+export function usd(v: string | number | null | undefined, digits?: number) {
+  if (v == null || v === "") return "—";
+  const n = typeof v === "string" ? Number(v) : v;
+  if (!Number.isFinite(n)) return "—";
+  const d = digits ?? (n !== 0 && Math.abs(n) < 0.1 ? 3 : 2);
+  return `$${n.toLocaleString("en-US", { minimumFractionDigits: d, maximumFractionDigits: d })}`;
+}

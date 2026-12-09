@@ -1,0 +1,495 @@
+@import "@fontsource/cormorant-garamond/500.css";
+@import "@fontsource/cormorant-garamond/600.css";
+@import "@fontsource/cormorant-garamond/500-italic.css";
+@import "@fontsource/cinzel/500.css";
+@import "@fontsource/cinzel/600.css";
+@import "@fontsource/ibm-plex-sans/400.css";
+@import "@fontsource/ibm-plex-sans/500.css";
+@import "@fontsource/ibm-plex-sans/600.css";
+@import "@fontsource/ibm-plex-mono/400.css";
+@import "@fontsource/ibm-plex-mono/500.css";
+@import "tailwindcss";
+
+/* Design tokens: see DESIGN.md. Pages use these names, never raw values. */
+@theme {
+  /* Elysium night: deep teal-black surfaces, cream text, the chain's cyan as the one action colour.
+     Bronze is Roman metal; its verdigris patina is the same teal, which is why the two belong together. */
+  --color-obsidian: #051114;
+  --color-basalt: #071619;
+  --color-slate: #0b1d22;
+  --color-slate-2: #10262c;
+  --color-seam: #1a343c;
+  --color-seam-2: #26474f;
+  --color-marble: #f1efe7;
+  --color-marble-2: #afc0c2;
+  --color-marble-3: #7f979a;
+  --color-aqua: #6ccbe3;
+  --color-aqua-hot: #9addf0;
+  --color-aqua-deep: #155363;
+  --color-teal: #237f99;
+  --color-flame: #eb7a42;
+  --color-bronze: #c9a06a;
+  --color-bronze-dim: #7d6141;
+  --color-verdigris: #5fd6a2;
+  --color-cinnabar: #e8665c;
+  --color-ochre: #d9b44a;
+
+  --font-display: "Cormorant Garamond", "Times New Roman", serif;
+  --font-inscription: "Cinzel", "Cormorant Garamond", serif;
+  --font-sans: "IBM Plex Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", monospace;
+
+  --radius-stone: 2px;
+  --radius-card: 4px;
+
+  --ease-out: cubic-bezier(0.25, 0.46, 0.45, 0.94);
+  --ease-out-4: cubic-bezier(0.165, 0.84, 0.44, 1);
+  --ease-settle: cubic-bezier(0.2, 0.7, 0.2, 1);
+  --ease-soft: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-panel: cubic-bezier(0.32, 0.72, 0, 1);
+  --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+  --ease-std: cubic-bezier(0.4, 0, 0.2, 1);
+
+  --breakpoint-xs: 26rem;
+}
+
+@layer base {
+  html {
+    background: var(--color-obsidian);
+    color: var(--color-marble);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
+    scroll-behavior: smooth;
+    color-scheme: dark;
+  }
+  body {
+    background:
+      radial-gradient(1200px 600px at 78% -10%, rgb(35 127 153 / 0.16), transparent 70%),
+      linear-gradient(var(--color-obsidian), var(--color-obsidian));
+    min-height: 100dvh;
+    font-size: 16px;
+    line-height: 1.6;
+    overflow-x: clip;
+  }
+  ::selection {
+    background: var(--color-aqua-deep);
+    color: var(--color-marble);
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-marble);
+    outline-offset: 2px;
+    border-radius: 2px;
+  }
+  h1,
+  h2,
+  h3 {
+    text-wrap: balance;
+  }
+  p {
+    text-wrap: pretty;
+  }
+  a {
+    color: inherit;
+    text-decoration: none;
+  }
+}
+
+/* Grid paper: the drafting table the fabri work on. Faint, fixed, behind everything. */
+.gridpaper {
+  background-image:
+    linear-gradient(rgb(108 203 227 / 0.045) 1px, transparent 1px),
+    linear-gradient(90deg, rgb(108 203 227 / 0.045) 1px, transparent 1px);
+  background-size: 64px 64px;
+  background-position: -1px -1px;
+}
+
+/* Grain over everything: a material, not a filter. */
+.grain::after {
+  content: "";
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 60;
+  opacity: 0.035;
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='180' height='180'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='3' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 0 1 0'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");
+}
+
+@layer components {
+  .wrap {
+    width: 100%;
+    max-width: 1248px;
+    margin-inline: auto;
+    padding-inline: 24px;
+  }
+  .wrap-wide {
+    width: 100%;
+    max-width: 1408px;
+    margin-inline: auto;
+    padding-inline: 24px;
+  }
+  .label {
+    font-family: var(--font-mono);
+    font-size: 11.5px;
+    line-height: 1.2;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: var(--color-marble-3);
+  }
+  .inscription {
+    font-family: var(--font-inscription);
+    letter-spacing: 0.2em;
+    text-transform: uppercase;
+    white-space: nowrap;
+  }
+  .display,
+  .font-display {
+    font-variant-numeric: lining-nums;
+  }
+  .display {
+    font-family: var(--font-display);
+    font-weight: 500;
+    letter-spacing: -0.01em;
+    line-height: 0.98;
+  }
+  .display em {
+    font-style: italic;
+    color: var(--color-aqua);
+  }
+  .num {
+    font-family: var(--font-mono);
+    font-variant-numeric: tabular-nums;
+  }
+  .card {
+    background: var(--color-slate);
+    border: 1px solid var(--color-seam);
+    border-radius: var(--radius-card);
+    box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.035);
+  }
+  .rule {
+    height: 1px;
+    background: var(--color-seam);
+  }
+  /* cut-stone corner */
+  .chamfer {
+    clip-path: polygon(0 0, calc(100% - 9px) 0, 100% 9px, 100% 100%, 0 100%);
+  }
+  .chamfer-sm {
+    clip-path: polygon(0 0, calc(100% - 6px) 0, 100% 6px, 100% 100%, 0 100%);
+  }
+}
+
+/* Scroll reveal: elements with [data-reveal] rise in once. */
+[data-reveal] {
+  opacity: 0;
+  transform: translateY(12px);
+  transition:
+    opacity 720ms var(--ease-out-4),
+    transform 720ms var(--ease-out-4);
+  transition-delay: calc(var(--i, 0) * 80ms);
+}
+h1[data-reveal],
+h2[data-reveal],
+h3[data-reveal] {
+  transform: translateY(20px);
+  filter: blur(4px);
+  transition:
+    opacity 900ms var(--ease-settle),
+    transform 900ms var(--ease-settle),
+    filter 900ms var(--ease-settle);
+}
+h1[data-reveal][data-in],
+h2[data-reveal][data-in],
+h3[data-reveal][data-in] {
+  filter: none;
+}
+/* no JS: never hide content */
+.no-js [data-reveal] {
+  opacity: 1;
+  transform: none;
+  filter: none;
+}
+
+/* Inscriptio: hero lines are uncovered like letters cut into stone. Text is laid out from frame 0. */
+.inscribe {
+  clip-path: inset(-0.2em 100% -0.3em 0);
+  animation: chisel 960ms var(--ease-out-expo) 80ms forwards;
+}
+@keyframes chisel {
+  to {
+    clip-path: inset(-0.2em -0.1em -0.3em 0);
+  }
+}
+.rule-draw {
+  transform: scaleX(0);
+  transform-origin: left;
+  animation: rule 700ms var(--ease-out-4) 420ms forwards;
+}
+@keyframes rule {
+  to {
+    transform: scaleX(1);
+  }
+}
+@keyframes sheen {
+  from {
+    transform: translateX(0) skewX(-12deg);
+    opacity: 1;
+  }
+  to {
+    transform: translateX(520%) skewX(-12deg);
+    opacity: 1;
+  }
+}
+@keyframes ping-ring {
+  0% {
+    transform: scale(1);
+    opacity: 0.7;
+  }
+  80%,
+  100% {
+    transform: scale(3);
+    opacity: 0;
+  }
+}
+@keyframes rise {
+  0% {
+    transform: translate(0, 0);
+    opacity: 0;
+  }
+  10% {
+    opacity: 0.9;
+  }
+  70% {
+    opacity: 0.5;
+  }
+  100% {
+    transform: translate(var(--drift, 0px), -70vh);
+    opacity: 0;
+  }
+}
+/* lantern flicker: irregular, not a sine */
+@keyframes flicker {
+  0% { opacity: 0.55; }
+  18% { opacity: 0.8; }
+  31% { opacity: 0.6; }
+  47% { opacity: 0.9; }
+  63% { opacity: 0.65; }
+  80% { opacity: 0.85; }
+  100% { opacity: 0.55; }
+}
+@keyframes breathe {
+  from {
+    opacity: 0.75;
+    transform: translateX(-50%) scale(1);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(-50%) scale(1.06);
+  }
+}
+@keyframes stamp-press {
+  from {
+    opacity: 0;
+    transform: scale(1.7) rotate(-14deg);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+[data-reveal][data-in] {
+  opacity: 1;
+  transform: none;
+}
+
+@keyframes marquee {
+  to {
+    transform: translateX(-50%);
+  }
+}
+@keyframes spin-slow {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@keyframes pulse-dot {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.35;
+  }
+}
+@keyframes blink {
+  50% {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+    scroll-behavior: auto !important;
+  }
+  [data-reveal],
+  h1[data-reveal],
+  h2[data-reveal],
+  h3[data-reveal] {
+    opacity: 1;
+    transform: none;
+    filter: none;
+  }
+  .inscribe {
+    clip-path: none;
+  }
+  .rule-draw {
+    transform: none;
+  }
+}
+
+/* grid columns may shrink below their content (code blocks scroll inside instead of widening the page) */
+.grid > * {
+  min-width: 0;
+}
+
+/* Fabri: every piece of wording starts hidden and appears when an agent closes its frame around it,
+   on arrival and as you scroll. Only while <html> has .swarm-boot (set by script; never without JS
+   or with reduced motion), and the script reveals anything left waiting on screen after ~3 s. */
+.swarm-boot [data-swarm]:not([data-swarm-done]) {
+  opacity: 0 !important;
+}
+.swarm-boot [data-swarm]:not([data-swarm-done]) .inscribe {
+  animation-play-state: paused;
+}
+/* an agent's frame: drawn from its top-left corner to the bottom-right, following the cursor */
+@keyframes frame-draw {
+  from {
+    clip-path: inset(-12px calc(100% + 12px) calc(100% + 12px) -12px);
+  }
+  to {
+    clip-path: inset(-12px -12px -40px -12px);
+  }
+}
+.swarm-etch {
+  animation: etch 560ms var(--ease-out-4);
+}
+@keyframes etch {
+  0% {
+    clip-path: inset(-12px 100% -12px -12px);
+    filter: brightness(2) saturate(1.3);
+  }
+  55% {
+    clip-path: inset(-12px -12px -12px -12px);
+    filter: brightness(1.5);
+  }
+  100% {
+    clip-path: inset(-12px -12px -12px -12px);
+    filter: none;
+  }
+}
+.swarm-lock {
+  animation: lock-flash 520ms var(--ease-out-4);
+}
+@keyframes lock-flash {
+  0% {
+    filter: brightness(1.9) saturate(1.2);
+  }
+  100% {
+    filter: none;
+  }
+}
+@keyframes pulse-dot {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.35;
+  }
+}
+@keyframes blink {
+  50% {
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+    scroll-behavior: auto !important;
+  }
+  [data-reveal],
+  h1[data-reveal],
+  h2[data-reveal],
+  h3[data-reveal] {
+    opacity: 1;
+    transform: none;
+    filter: none;
+  }
+  .inscribe {
+    clip-path: none;
+  }
+  .rule-draw {
+    transform: none;
+  }
+}
+
+/* grid columns may shrink below their content (code blocks scroll inside instead of widening the page) */
+.grid > * {
+  min-width: 0;
+}
+
+/* Fabri: elements waiting to be struck are dimmed (briefly), then lock in with a flash. */
+.swarm-pending {
+  opacity: 0.16 !important;
+  transition: opacity 240ms ease;
+}
+.swarm-lock {
+  animation: lock-flash 520ms var(--ease-out-4);
+}
+@keyframes lock-flash {
+  0% {
+    filter: brightness(1.9) saturate(1.2);
+  }
+  100% {
+    filter: none;
+  }
+}
+@keyframes pulse-dot {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.3;
+  }
+}
+@keyframes tick-flash {
+  from {
+    color: var(--color-aqua-hot);
+    text-shadow: 0 0 12px rgb(108 203 227 / 0.8);
+  }
+  to {
+    color: inherit;
+    text-shadow: none;
+  }
+}
+@keyframes step-bar {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}

@@ -1,0 +1,91 @@
+import { z } from "zod";
+import { brand } from "./brand.ts";
+import { models } from "./models.ts";
+
+/** OpenAPI 3.1 description of the public API, served at /v1/openapi.json. */
+export function openApi(origin: string) {
+  const json = (schema: object, description = "OK") => ({ description, content: { "application/json": { schema } } });
+  const obj = { type: "object" };
+  const err = { $ref: "#/components/responses/Error" };
+  const secured = [{ bearer: [] }];
+  const idParam = (name: string) => ({ name, in: "path", required: true, schema: { type: "string" } });
+
+  // One request shape per model, so clients and agents can validate input before paying.
+  const generateBody = {
+    oneOf: models.map((m) => ({
+      title: m.id,
+      type: "object",
+      required: ["model", "input"],
+      properties: {
+        model: { const: m.id },
+        input: (() => {
+          const { $schema: _drop, ...s } = z.toJSONSchema(m.input, { io: "input" }) as Record<string, unknown>;
+          return s;
+        })(),
+        useFree: { type: "boolean", default: true },
+      },
+    })),
+  };
+  const quoteBody = { type: "object", required: ["model", "input"], properties: { model: { type: "string" }, input: obj } };
+
+  const get = (summary: string, extra: Record<string, unknown> = {}) => ({ get: { summary, responses: { 200: json(obj) }, ...extra } });
+
+  return {
+    openapi: "3.1.0",
+    info: { title: `${brand.name} GPU API`, version: "1.0.0", description: "GPU outputs and rental paid with onchain credits on Elysium." },
+    servers: [{ url: origin }],
+    components: {
+      securitySchemes: { bearer: { type: "http", scheme: "bearer", description: `API key (${brand.apiKeyPrefix}…) or wallet session token` } },
+      responses: { Error: json({ type: "object", properties: { error: { type: "string" } } }, "Error") },
+    },
+    paths: {
+      "/v1/health": get("Service status"),
+      "/v1/models": get("Models with their input JSON Schema and availability"),
+      "/v1/pricing": get("Lowest price of each model and payment bonuses"),
+      "/v1/quote": { post: { summary: "Price of one output, without running it", requestBody: { required: true, content: { "application/json": { schema: quoteBody } } }, responses: { 200: json(obj), 400: err, 404: err } } },
+      "/v1/tiers": get("Holder tiers in USD and tokens, and their perks"),
+      "/v1/stats": get("Public usage: outputs, GPU rental, burns, receipt roots and Earn, with their transactions"),
+      "/v1/yield": get("GPU Yield: latest daily budget for stakers"),
+      "/v1/earn/{wallet}": get("HYPE earned by a wallet and its Merkle proof", { parameters: [idParam("wallet")] }),
+      "/v1/capacity": get("Rentable GPUs, prices and availability"),
+      "/v1/receipts/job/{id}": get("Onchain receipt proof of one of your jobs", { parameters: [idParam("id")], security: secured }),
+      "/v1/auth/nonce": { post: { summary: "Sign-In with Ethereum: get a nonce", responses: { 200: json(obj) } } },
+      "/v1/auth/verify": { post: { summary: "Sign-In with Ethereum: exchange the signed message for a session token", requestBody: { required: true, content: { "application/json": { schema: { type: "object", required: ["message", "signature"], properties: { message: { type: "string" }, signature: { type: "string" } } } } } }, responses: { 200: json(obj), 401: err } } },
+      "/v1/me": { get: { summary: "Balance, tier and deposit account", security: secured, responses: { 200: json(obj), 401: err } } },
+      "/v1/keys": {
+        get: { summary: "API keys (wallet session only)", security: secured, responses: { 200: json(obj) } },
+        post: { summary: "Create an API key (wallet session only); shown once", security: secured, requestBody: { content: { "application/json": { schema: { type: "object", properties: { label: { type: "string" }, dailyCapUsd: { type: "number" } } } } } }, responses: { 201: json(obj) } },
+      },
+      "/v1/keys/{id}": { delete: { summary: "Revoke an API key", security: secured, parameters: [idParam("id")], responses: { 204: { description: "Revoked" } } } },
+      "/v1/generate": {
+        post: {
+          summary: "Run a model; charged up front and refunded in full if it fails",
+          security: secured,
+          requestBody: { required: true, content: { "application/json": { schema: generateBody } } },
+          responses: { 202: json(obj, "Job created"), 400: err, 402: err, 403: err, 429: err, 503: err },
+        },
+      },
+      "/v1/jobs": { get: { summary: "Latest jobs", security: secured, parameters: [{ name: "limit", in: "query", schema: { type: "integer", maximum: 200 } }], responses: { 200: json(obj) } } },
+      "/v1/jobs/{id}": { get: { summary: "Job status, output and signed file links", security: secured, parameters: [idParam("id")], responses: { 200: json(obj), 404: err } } },
+      "/v1/pods": {
+        get: { summary: "Rented GPUs", security: secured, responses: { 200: json(obj) } },
+        post: { summary: "Rent a GPU, billed per second", security: secured, requestBody: { required: true, content: { "application/json": { schema: { type: "object", required: ["gpu", "sshPublicKey"], properties: { gpu: { type: "string" }, sshPublicKey: { type: "string" }, image: { type: "string" }, diskGb: { type: "integer" } } } } } }, responses: { 201: json(obj), 402: err, 404: err } },
+      },
+      "/v1/pods/{id}": {
+        get: { summary: "One rented GPU", security: secured, parameters: [idParam("id")], responses: { 200: json(obj), 404: err } },
+        delete: { summary: "Stop a rented GPU", security: secured, parameters: [idParam("id")], responses: { 200: json(obj), 404: err } },
+      },
+      "/x402": get("x402 status: payTo, and per network the scheme, USDC asset, relayer and whether payments are paused"),
+      "/x402/generate": {
+        post: {
+          summary: "Pay per request in USDC (x402) on HyperEVM (exact, EIP-3009) or Elysium (permit, EIP-2612): 402 with requirements first, then send X-PAYMENT",
+          parameters: [{ name: "x-payment", in: "header", required: false, schema: { type: "string" }, description: "base64 JSON { x402Version: 1, scheme, network, payload }. exact: payload { signature, authorization: { from, to, value, validAfter, validBefore, nonce } }. permit: payload { owner, value, nonce, deadline, signature }" }],
+          requestBody: { required: true, content: { "application/json": { schema: generateBody } } },
+          responses: { 202: json(obj, "Paid; job created"), 400: err, 402: err, 409: err, 503: err },
+        },
+      },
+      "/x402/jobs/{id}": get("Status of a job paid with x402", { parameters: [idParam("id")] }),
+      "/mcp": { post: { summary: "MCP server (Streamable HTTP, JSON-RPC)", security: secured, responses: { 200: json(obj), 202: { description: "Notification accepted" } } } },
+    },
+  };
+}

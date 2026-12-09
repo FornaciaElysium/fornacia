@@ -1,0 +1,118 @@
+# Isolated stack for the GPU cloud project. Own network, own database, own volume:
+# nothing here is shared with the other projects on this server.
+name: elysium-gpu
+
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: gateway
+      POSTGRES_USER: gateway
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?set DB_PASSWORD in .env}
+    volumes:
+      - dbdata:/var/lib/postgresql/data
+    networks:
+      internal:
+        # unique name: the gateway also sits on the shared proxy network, where plain "db" may be taken
+        aliases: [elysium-gpu-db]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U gateway -d gateway"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  gateway:
+    build: ../gateway
+    image: elysium-gpu-gateway:latest
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      DATABASE_URL: postgres://gateway:${DB_PASSWORD}@elysium-gpu-db:5432/gateway
+      PORT: "8787"
+    depends_on:
+      db:
+        condition: service_healthy
+    volumes:
+      - files:/data
+    # Local port for checks from the server itself; the public address goes through the existing proxy.
+    ports:
+      - "127.0.0.1:8790:8787"
+    networks: [internal, coolify]
+    labels:
+      traefik.enable: "true"
+      traefik.docker.network: coolify
+      traefik.http.routers.elysium-gpu-api.entrypoints: https
+      # api.fornacia.com, plus the original sslip address so running workers and agents keep working
+      traefik.http.routers.elysium-gpu-api.rule: Host(`${API_HOST:-api.fornacia.com}`) || Host(`${LEGACY_API_HOST:-gpu-api.2-24-205-219.sslip.io}`)
+      traefik.http.routers.elysium-gpu-api.tls: "true"
+      traefik.http.routers.elysium-gpu-api.tls.certresolver: letsencrypt
+      traefik.http.services.elysium-gpu-api.loadbalancer.server.port: "8787"
+    mem_limit: 1g
+    cpus: 1.0
+
+  # The public website: static files behind the same Traefik proxy. Built locally, served by nginx.
+  web:
+    build: ../web
+    image: elysium-gpu-web:latest
+    restart: unless-stopped
+    networks: [coolify]
+    labels:
+      traefik.enable: "true"
+      traefik.docker.network: coolify
+      traefik.http.routers.elysium-gpu-web.entrypoints: https
+      traefik.http.routers.elysium-gpu-web.rule: Host(`${WEB_HOST:-fornacia.com}`)
+      traefik.http.routers.elysium-gpu-web.tls: "true"
+      traefik.http.routers.elysium-gpu-web.tls.certresolver: letsencrypt
+      traefik.http.routers.elysium-gpu-web.service: elysium-gpu-web
+      # www and the old sslip address answer with a permanent redirect to the canonical domain
+      traefik.http.routers.elysium-gpu-web-alias.entrypoints: https
+      traefik.http.routers.elysium-gpu-web-alias.rule: Host(`www.${WEB_HOST:-fornacia.com}`) || Host(`${LEGACY_WEB_HOST:-fornacia.2-24-205-219.sslip.io}`)
+      traefik.http.routers.elysium-gpu-web-alias.tls: "true"
+      traefik.http.routers.elysium-gpu-web-alias.tls.certresolver: letsencrypt
+      traefik.http.routers.elysium-gpu-web-alias.service: elysium-gpu-web
+      traefik.http.routers.elysium-gpu-web-alias.middlewares: elysium-gpu-web-canonical
+      traefik.http.middlewares.elysium-gpu-web-canonical.redirectregex.regex: "^https?://[^/]+/(.*)"
+      traefik.http.middlewares.elysium-gpu-web-canonical.redirectregex.replacement: "https://${WEB_HOST:-fornacia.com}/$${1}"
+      traefik.http.middlewares.elysium-gpu-web-canonical.redirectregex.permanent: "true"
+      traefik.http.services.elysium-gpu-web.loadbalancer.server.port: "8080"
+    mem_limit: 128m
+    cpus: 0.5
+
+  # Daily compressed dump of the database, kept 14 days. Same disk as the database: protects against
+  # mistakes and bad migrations, not against losing the server; copy /backups off-site for that.
+  backup:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      PGPASSWORD: ${DB_PASSWORD}
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        while true; do
+          f=/backups/gateway-$$(date -u +%Y%m%d-%H%M).sql.gz
+          if pg_dump -h elysium-gpu-db -U gateway -d gateway | gzip > "$$f.tmp"; then mv "$$f.tmp" "$$f"; echo "backup $$f"; else rm -f "$$f.tmp"; echo "backup failed"; fi
+          find /backups -name 'gateway-*.sql.gz' -mtime +14 -delete
+          sleep 86400
+        done
+    volumes:
+      - backups:/backups
+    depends_on:
+      db:
+        condition: service_healthy
+    networks: [internal]
+    mem_limit: 256m
+
+networks:
+  internal:
+    name: elysium-gpu-internal
+  coolify:
+    external: true
+
+volumes:
+  dbdata:
+    name: elysium-gpu-dbdata
+  files:
+    name: elysium-gpu-files
+  backups:
+    name: elysium-gpu-backups

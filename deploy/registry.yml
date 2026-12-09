@@ -1,0 +1,37 @@
+# Private image registry for our GPU worker images (pulled by RunPod).
+# Pushes go to 127.0.0.1:5005 on this server; RunPod pulls over HTTPS through the existing proxy.
+name: elysium-gpu-registry
+
+services:
+  registry:
+    image: registry:2
+    container_name: elysium-gpu-registry
+    restart: unless-stopped
+    environment:
+      REGISTRY_AUTH: htpasswd
+      REGISTRY_AUTH_HTPASSWD_REALM: elysium-gpu
+      REGISTRY_AUTH_HTPASSWD_PATH: /auth/htpasswd
+      REGISTRY_STORAGE_DELETE_ENABLED: "true"
+    volumes:
+      - regdata:/var/lib/registry
+      - ../registry/htpasswd:/auth/htpasswd:ro
+    ports:
+      - "127.0.0.1:5005:5000"
+    networks: [coolify]
+    labels:
+      traefik.enable: "true"
+      traefik.docker.network: coolify
+      traefik.http.routers.elysium-gpu-registry.entrypoints: https
+      traefik.http.routers.elysium-gpu-registry.rule: Host(`registry.2-24-205-219.sslip.io`)
+      traefik.http.routers.elysium-gpu-registry.tls: "true"
+      traefik.http.routers.elysium-gpu-registry.tls.certresolver: letsencrypt
+      traefik.http.services.elysium-gpu-registry.loadbalancer.server.port: "5000"
+    mem_limit: 512m
+
+networks:
+  coolify:
+    external: true
+
+volumes:
+  regdata:
+    name: elysium-gpu-registry-data
