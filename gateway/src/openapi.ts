@@ -77,6 +77,26 @@ export function openApi(origin: string) {
         get: { summary: "One rented GPU", security: secured, parameters: [idParam("id")], responses: { 200: json(obj), 404: err } },
         delete: { summary: "Stop a rented GPU", security: secured, parameters: [idParam("id")], responses: { 200: json(obj), 404: err } },
       },
+      "/v1/gallery": get("Shared outputs. sort=top: one week (default this week), most votes first, cursor is an offset; sort=new: newest first, pass `next` back as cursor", {
+        parameters: [
+          { name: "sort", in: "query", schema: { type: "string", enum: ["top", "new"] } },
+          { name: "week", in: "query", schema: { type: "integer", minimum: 0 } },
+          { name: "limit", in: "query", schema: { type: "integer", minimum: 1, maximum: 48 } },
+          { name: "cursor", in: "query", schema: { type: "string" } },
+        ],
+      }),
+      "/v1/gallery/{id}/file": get("The file of a visible gallery entry; supports byte ranges", { parameters: [idParam("id")] }),
+      "/v1/contest": get("This week's contest: dates, prizes, minimum votes, leaders, and past winners"),
+      "/v1/gallery/mine": { get: { summary: "Your gallery entries, hidden ones included", security: secured, responses: { 200: json(obj), 401: err } } },
+      "/v1/gallery/{id}": {
+        post: { summary: "Share one of your finished images or videos (wallet session only)", security: secured, parameters: [idParam("id")], requestBody: { content: { "application/json": { schema: { type: "object", properties: { showPrompt: { type: "boolean" } } } } } }, responses: { 201: json(obj), 400: err, 403: err, 404: err, 409: err, 429: err } },
+        delete: { summary: "Take your entry down (wallet session only)", security: secured, parameters: [idParam("id")], responses: { 204: { description: "Taken down" }, 403: err } },
+      },
+      "/v1/gallery/{id}/like": {
+        post: { summary: "Like an entry (wallet session only); holder likes count as contest votes", security: secured, parameters: [idParam("id")], responses: { 200: json(obj), 400: err, 403: err, 404: err } },
+        delete: { summary: "Take a like back; votes for a closed week are final (409)", security: secured, parameters: [idParam("id")], responses: { 200: json(obj), 403: err, 404: err, 409: err } },
+      },
+      "/v1/gallery/{id}/report": { post: { summary: "Report an entry to the moderators (wallet session only)", security: secured, parameters: [idParam("id")], requestBody: { content: { "application/json": { schema: { type: "object", properties: { reason: { type: "string", description: "Optional; the first 500 characters are kept" } } } } } }, responses: { 200: json(obj), 400: err, 403: err, 404: err } } },
       "/x402": get("x402 status: payTo, and per network the scheme, USDC asset, relayer and whether payments are paused"),
       "/x402/generate": {
         post: {

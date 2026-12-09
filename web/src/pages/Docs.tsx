@@ -20,6 +20,7 @@ const TOC: { id: string; title: string; group: string }[] = [
   { id: "payments", title: "Credits and payments", group: "Use the forge" },
   { id: "models", title: "Models and prices", group: "Use the forge" },
   { id: "jobs", title: "Jobs and files", group: "Use the forge" },
+  { id: "gallery", title: "Gallery and contest", group: "Use the forge" },
   { id: "reference", title: "API reference", group: "Build" },
   { id: "errors", title: "Errors and limits", group: "Build" },
   { id: "x402", title: "x402: pay per request", group: "Build" },
@@ -256,7 +257,15 @@ const ENDPOINTS: [string, string, string, string][] = [
   ["GET", "/v1/pods", "Your GPUs", "session / key"],
   ["GET", "/v1/pods/:id", "SSH command, Jupyter URL, minutes of credit left", "session / key"],
   ["DELETE", "/v1/pods/:id", "Stop a GPU; billing stops with it", "session / key"],
-  ["GET", "/v1/files/:job/:name", "Download a result through its signed link", "signed link"],
+  ["GET", "/v1/files/:job/:name", "Download a result through its signed link (byte ranges supported)", "signed link"],
+  ["GET", "/v1/gallery", "Shared outputs: ?sort=top (this week, or ?week=) or ?sort=new, ?limit=, ?cursor=", "public"],
+  ["GET", "/v1/gallery/:job/file", "The file of a visible entry (byte ranges supported)", "public"],
+  ["GET", "/v1/contest", "This week's dates, prizes, minimum votes, leaders, and past winners", "public"],
+  ["GET", "/v1/gallery/mine", "Your entries, including hidden ones", "session / key"],
+  ["POST", "/v1/gallery/:job", "{ showPrompt? } → share one of your finished images or videos", "session"],
+  ["DELETE", "/v1/gallery/:job", "Take your entry down", "session"],
+  ["POST", "/v1/gallery/:job/like", "Like an entry (DELETE to take the like back)", "session"],
+  ["POST", "/v1/gallery/:job/report", "{ reason? } → report an entry to the moderators", "session"],
   ["GET", "/x402", "Whether x402 is on, the networks, assets and pay-to address", "public"],
   ["POST", "/x402/generate", "Run a model paid by an X-PAYMENT header; 402 tells you the terms", "x402"],
   ["GET", "/x402/jobs/:id", "Poll a job paid by x402", "public (job id)"],
@@ -269,7 +278,7 @@ const ERRORS: [string, string, string][] = [
   ["402", "Payment required", "Not enough credit for this output (top up first), or an x402 request without a valid payment: the body lists what is accepted."],
   ["403", "Forbidden", "A session-only action called with an API key (keys, sign-out), or a model in early access for Pro and Elite."],
   ["404", "Not found", "Unknown model, job or file, or a job that is not yours."],
-  ["409", "Conflict", "x402: the transfer for this payment is still confirming. Do not sign again; poll."],
+  ["409", "Conflict", "x402: the transfer for this payment is still confirming. Do not sign again; poll. Gallery: the output is not finished or its file has expired, or you tried to take back a vote for a week that has closed."],
   ["429", "Too many", "Rate limit, too many jobs at once for your tier, the key's daily spend cap, or 5 jobs failed on bad input within an hour."],
   ["503", "Unavailable", "The model has no worker or price right now. Nothing was charged."],
 ];
@@ -317,6 +326,7 @@ export default function Docs() {
   const tiers = useQuery({ queryKey: ["tiers"], queryFn: api.tiers, staleTime: 300_000 });
   const gpus = useQuery({ queryKey: ["gpus"], queryFn: api.gpus, staleTime: 300_000 });
   const models = useQuery({ queryKey: ["models"], queryFn: api.models, staleTime: 300_000 });
+  const contest = useQuery({ queryKey: ["contest"], queryFn: api.contest, staleTime: 60_000 });
 
   return (
     <div className="pt-16">
@@ -495,7 +505,7 @@ export default function Docs() {
               items={[
                 "Prices are list prices in USD. Credit is counted in micro-USD (1,000,000 = $1).",
                 "Deposits are priced at the lower of the oracle's spot price and its time-weighted average, so a price spike cannot mint extra credit.",
-                `Credit is spent in this order: stake credit, credit bought with $${T}, then everything else.`,
+                `Credit is spent in this order: stake credit, contest prize credit, credit bought with $${T}, then everything else.`,
                 "Jobs are charged when they start and refunded in full if they fail. Free outputs return to the day's allowance.",
                 "Free outputs also need the shared daily pool (about $5 across all holders) to have room and the GPU provider to be healthy; otherwise the job uses credit.",
                 <>
@@ -564,10 +574,83 @@ export default function Docs() {
             />
             <List
               items={[
-                "Files are kept 30 days, then deleted.",
+                <>
+                  Files are kept 30 days, then deleted. Outputs shared in the <a href="#gallery" className="text-aqua hover:underline">gallery</a> are kept for as long as they stay there.
+                </>,
                 "Download links are signed and valid 24 hours. Fetch the job again for fresh links.",
                 "Anyone with a link can download until it expires, so share links, not your key.",
               ]}
+            />
+          </Doc>
+
+          <Doc id="gallery" title="Gallery and weekly contest">
+            <P>
+              The <Link to="/gallery" className="text-aqua hover:underline">gallery</Link> shows images and clips people made on {BRAND.name} and chose to share. Every week the entries with the most ${T} holder votes win forge credit.
+            </P>
+            <H3>Share an output</H3>
+            <Steps
+              items={[
+                <>
+                  Open a finished image or video in the Forge or in <b className="text-marble">Outputs</b> and choose <b className="text-marble">Share to gallery</b>. Tick the box if you want your prompt shown with it; it is hidden by default.
+                </>,
+                "It enters the contest of the week you share it in. Weeks run from Monday 00:00 UTC to the next Monday.",
+                "Take it down at any time from the same place. Its likes go with it.",
+              ]}
+            />
+            <List
+              items={[
+                "Only images and videos can be shared, only your own, and only while the file is still kept (30 days after the job).",
+                "Up to 10 shares a day per account.",
+                "Sharing, liking and reporting need a wallet session. API keys can read your entries but cannot do these.",
+                "Each entry shows the wallet that shared it, and its prompt only if you chose to show it.",
+              ]}
+            />
+            <H3>Likes and votes</H3>
+            <List
+              items={[
+                "Anyone signed in can like an entry once. You cannot like your own.",
+                <>
+                  A like counts as a <b className="text-marble">vote</b> when its wallet holds at least the Holder tier. This is checked again when the week closes, against the lowest balance of the week's last 24 hours, so tokens sold or moved before the close no longer count, and one bag passed between wallets counts once.
+                </>,
+                "Only likes made before the close count for that week. Once a week has closed, the votes cast in it are final and cannot be taken back.",
+                "The live count on an entry shows the votes as they stand now. The final count is the one made at the close.",
+              ]}
+            />
+            <H3>Prizes</H3>
+            <Table
+              head={["Rule", "Now"]}
+              rows={[
+                ["Prizes, 1st / 2nd / 3rd", contest.data ? contest.data.prizesUsd.map((p) => `$${Number(p).toFixed(0)}`).join(" / ") + " in forge credit" : "Loading…"],
+                ["Minimum votes to place", contest.data ? String(contest.data.minVotes) : "Loading…"],
+                ["Winners confirmed", contest.data ? `${contest.data.settleDelayHours} hours after the week closes, once reports are reviewed` : "Loading…"],
+                ["Prizes per wallet", "One per week, for its best-placed entry"],
+              ]}
+            />
+            <List
+              items={[
+                "Ties go to the entry shared first.",
+                "Prize credit lands on the winning account automatically. It is spent after stake credit and before other credit, and like all credit it cannot be withdrawn or transferred.",
+                `The part of a job paid with prize credit adds nothing to the revenue that sets the daily stake credit budget, and burns no $${T}.`,
+                "Recent winners are listed on the Winners tab with their vote count and prize.",
+              ]}
+            />
+            <H3>Reports and moderation</H3>
+            <List
+              items={[
+                "Report an entry from its page if it should not be there: illegal content, real people shown without their consent, harassment or spam. One report per wallet per entry.",
+                "After 3 reports an entry is hidden until a moderator looks at it. A moderator decides to show it or keep it hidden; a new report after that goes back to the moderators.",
+                "Taking down an entry that has reports nobody has reviewed yet withdraws it for good: it cannot be shared again to clear them.",
+                "A week does not settle while any of its entries is hidden and waiting for review, so reports cannot knock out a leader at the last minute.",
+              ]}
+            />
+            <Code
+              code={`GET  /v1/gallery?sort=top            → this week's entries, most votes first
+GET  /v1/gallery?sort=new&limit=24   → newest first; pass "next" back as ?cursor=
+GET  /v1/contest                     → dates, prizes, leaders, past winners
+POST /v1/gallery/:jobId  { "showPrompt": true }   (wallet session)
+POST /v1/gallery/:jobId/like                      (wallet session)`}
+              file="gallery"
+              lang="http"
             />
           </Doc>
 
