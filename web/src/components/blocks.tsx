@@ -456,7 +456,7 @@ function LedgerLive({ full }: { full?: boolean }) {
         <Stat label="Wallets" value={v(d?.wallets.toLocaleString("en-US"))} note="Distinct wallets that have signed in or paid." />
         {full && (
           <>
-            <Stat label="GPU hours rented" value={d ? d.gpuRental.hours : null} pending={d && !d.gpuRental.machines && Number(d.gpuRental.hours) === 0 ? "Opens at launch" : undefined} note="Hourly machines started through the forge." />
+            <Stat label="GPU hours rented" value={d ? d.gpuRental.hours : null} note="Hourly machines started through the forge." />
             <Stat label={`$${BRAND.ticker} burned`} value={d ? Number(d.burned.tokens).toLocaleString("en-US") : null} pending={d && !tokenLive ? "Starts at launch" : undefined} note="Burned hourly behind used credits, plus buybacks." />
             <Stat label="Jobs sealed onchain" value={d ? d.receipts.jobsSealed.toLocaleString("en-US") : null} pending={d && !d.chain.contracts.receipts ? "Starts at launch" : undefined} note="Hourly Merkle roots of billed jobs on Elysium." />
             <Stat label="Free outputs" value={v(d?.outputs.free.toLocaleString("en-US"))} note="Outputs paid for by holder tiers." />

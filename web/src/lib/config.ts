@@ -1,6 +1,6 @@
 /**
- * Public counters (outputs, dollars, wallets) stay off the site until the numbers say something.
- * Build with VITE_LEDGER_PUBLIC=1 to show them. The /v1/stats endpoint itself is unchanged.
+ * Public counters (outputs, dollars, wallets). On in production (.env.production); a build without
+ * VITE_LEDGER_PUBLIC=1 shows the held placeholders instead. The /v1/stats endpoint is always on.
  */
 export const LEDGER_PUBLIC = import.meta.env.VITE_LEDGER_PUBLIC === "1";
 
