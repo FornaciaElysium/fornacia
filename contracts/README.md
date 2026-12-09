@@ -12,6 +12,22 @@ Our own contracts for the GPU cloud. Foundations used as-is: Elysium, Montra (to
 | `TokenStaking` | Stake for compute credit, tier and API perks. No owner. Unstaking waits a fixed cooldown (1 to 30 days, set at deploy). Collects the Montra holder rewards its balance earns and passes them to stakers by stake. Exits never depend on the reward call. Minimum stake of 1 token per account. |
 | `BuybackBurner` | Holds HYPE set aside from profit. The keeper buys the token on its Montra pool through `LaunchRouter.swapExactIn` and burns everything bought in the same transaction. The minimum output comes from the oracle's TWAPs less `maxSlippageBps` (at most 10%), so a pumped pool makes the buy revert. Limits per call and per UTC day. The owner can only change limits and the keeper, or return HYPE to the treasury. |
 
+## Deployed on Elysium (chain 99901)
+
+| Contract | Address |
+|---|---|
+| $FORN token (Montra) | `0xd50e0fA0fBb08545a929f6F967Fb292a04860dbB` |
+| PriceOracle | `0x580119C343e78215D7d3801FfC243C32B189ec44` |
+| ComputeCredits | `0x6642f1E6Ee6A92F2db703309a8F4ee5D3F46D4e2` |
+| UsageReceipts | `0x81D506799406e712E4118426Fb582c477D180043` |
+| HolderEarn | `0xbf7b0E10e153D259E85E6FDaBFe52A179a3aD7fc` |
+| FeeSplitter | `0xeF33695CEf33eBd1f1643AF4BDD13bceC846D040` |
+| TokenStaking | `0xdACD96aF78AcbC10F3a061b9aD808F58cD3f4Af7` |
+| BuybackBurner | `0x88b51E1c5b08204f784Fe1389bA6772681aE5577` |
+| Treasury Safe (owner) | `0xc2958daE4A80786659B0E81aa2360B05e70d9121` |
+
+Not audited yet.
+
 ## Deploying (after the token is live on Montra)
 
 ```sh

@@ -29,10 +29,10 @@ export default function Contracts() {
             Read the <em>contracts</em>.
           </>
         }
-        lead="Every contract that will hold or move funds, in full. They deploy on Elysium once the token launches on Montra. They have not been audited yet."
+        lead="Every contract that holds or moves funds, in full. They are deployed on Elysium, and each address is listed on the ledger page. They have not been audited yet."
       >
         <div className="flex flex-wrap gap-2">
-          <Chip tone="soon">Not deployed</Chip>
+          <Chip tone="live">Deployed on Elysium</Chip>
           <Chip tone="soon">Audit pending</Chip>
           <Chip>
             {source.length} files · {TOTAL.toLocaleString("en-US")} lines · Solidity

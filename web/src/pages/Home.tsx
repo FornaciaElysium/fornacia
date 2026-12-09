@@ -1,4 +1,5 @@
-import { LEDGER_PUBLIC } from "../lib/config";
+import { FORN, LEDGER_PUBLIC } from "../lib/config";
+import { TokenAddress } from "../components/TokenAddress";
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { ArrowRight, Ban, FileCheck2, KeyRound, Receipt, RotateCcw, Scale } from "lucide-react";
@@ -58,6 +59,7 @@ function Hero() {
               Read the API
             </Button>
           </div>
+          <TokenAddress className="max-w-[560px]" />
           <ul className="grid grid-cols-2 gap-x-6 gap-y-3 border-t border-seam pt-6 sm:grid-cols-4" data-swarm="COUNTING [TERMS]">
             {[
               ["From", "$0.010 / output"],
@@ -358,7 +360,9 @@ function Treasury() {
               <Button to="/token" arrow>
                 How ${BRAND.ticker} works
               </Button>
-              <Chip tone="soon">Launches on Montra</Chip>
+              <Button href={FORN.montra} kind="secondary" arrow>
+                Trade on Montra
+              </Button>
             </div>
           </div>
         </div>
@@ -424,8 +428,8 @@ export const HOME_FAQ = [
   { q: `Do I need $${BRAND.ticker} to use it?`, a: `No. Agents can pay per request in USDC with x402, and accounts can top up with credit. Paying with $${BRAND.ticker} adds 25% credit, and holding it unlocks free daily output and priority.` },
   { q: "How do AI agents pay?", a: "With x402. The agent POSTs a job, receives a 402 with the price, signs a USDC authorization on HyperEVM or Elysium, and sends it back. Our relayer pays the gas. No account and no API key." },
   { q: "What happens if a job fails?", a: "Its full cost comes back as credit on the same account or paying wallet, automatically. You never pay for an output you did not receive." },
-  { q: `Is $${BRAND.ticker} live yet?`, a: `Not yet. It launches on Montra, Elysium's launchpad. The only real contract address will be published on this site and on the ledger page. Anything else is not ours.` },
-  { q: "Are the contracts audited?", a: "Not yet. They are written and tested, and every address and its source will be published at launch. Treat the token contracts as early software and size your holdings accordingly." },
+  { q: `Is $${BRAND.ticker} live yet?`, a: `Yes. It launched on Montra, Elysium's launchpad. The only official contract address is ${FORN.address}, the one shown on this site and on the ledger page. Anything else is not ours.` },
+  { q: "Are the contracts audited?", a: "Not yet. They are written, tested and deployed on Elysium; every address is on the ledger page and the source is on /contracts. Treat the token contracts as early software and size your holdings accordingly." },
 ];
 
 function Close() {

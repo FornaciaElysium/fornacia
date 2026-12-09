@@ -12,4 +12,11 @@ export const ELYSIUM = {
   rpc: "https://rpc.elysium.kinetiq.xyz",
 } as const;
 
-export const HYPEREVM = { id: 999, name: "HyperEVM", rpc: "https://rpc.hyperliquid.xyz/evm" } as const;
+/** The launched token. Shown on the site as the single official address. */
+export const FORN = {
+  address: "0xd50e0fA0fBb08545a929f6F967Fb292a04860dbB",
+  montra: "https://montramarkets.xyz/token/0xd50e0fa0fbb08545a929f6f967fb292a04860dbb",
+  explorer: "https://elysium.kinetiq.xyz/token/0xd50e0fA0fBb08545a929f6F967Fb292a04860dbB",
+} as const;
+
+export const HYPEREVM ={ id: 999, name: "HyperEVM", rpc: "https://rpc.hyperliquid.xyz/evm" } as const;

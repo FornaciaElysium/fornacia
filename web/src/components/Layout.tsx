@@ -3,7 +3,7 @@ import { Link, NavLink, Outlet, useLocation } from "react-router-dom";
 import { Menu, X } from "lucide-react";
 import { applyMeta, isAppPath } from "../lib/seo";
 import { BRAND } from "../lib/brand";
-import { API_URL } from "../lib/config";
+import { API_URL, FORN } from "../lib/config";
 import { useStats } from "../lib/data";
 import { Mark } from "./Seal";
 import { BlockTicker, Button, Dot } from "./ui";
@@ -192,9 +192,9 @@ function Footer() {
             <span className="inline-flex h-7 items-center gap-2 rounded-[2px] border border-seam px-2.5 font-mono text-[11px] uppercase tracking-[0.12em] text-marble-3">
               <Dot tone="live" /> HyperEVM · 999
             </span>
-            <span className="inline-flex h-7 items-center gap-2 rounded-[2px] border border-seam px-2.5 font-mono text-[11px] uppercase tracking-[0.12em] text-marble-3">
-              <Dot tone="soon" /> ${BRAND.ticker} · launches on Montra
-            </span>
+            <a href={FORN.montra} target="_blank" rel="noreferrer" className="inline-flex h-7 items-center gap-2 rounded-[2px] border border-seam px-2.5 font-mono text-[11px] uppercase tracking-[0.12em] text-marble-3 transition-colors hover:text-marble">
+              <Dot tone="live" /> ${BRAND.ticker} · live on Montra
+            </a>
           </div>
           <Socials />
         </div>

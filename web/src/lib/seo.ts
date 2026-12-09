@@ -30,7 +30,7 @@ export const ROUTE_META: Record<string, Meta> = {
   },
   "/token": {
     title: `$${T} · ${BRAND.name}`,
-    description: `$${T} is the utility token of ${BRAND.name}: 25% more compute credit when you pay with it, ranks with free daily output, and a burn on every use. Launches on Montra.`,
+    description: `$${T} is the utility token of ${BRAND.name}: 25% more compute credit when you pay with it, ranks with free daily output, and a burn on every use. Live on Montra, Elysium.`,
   },
   "/ledger": {
     title: `Public ledger · ${BRAND.name}`,
@@ -46,7 +46,7 @@ export const ROUTE_META: Record<string, Meta> = {
   },
   "/contracts": {
     title: `Contract source · ${BRAND.name}`,
-    description: `The full Solidity source of every ${BRAND.name} contract, with file hashes. Not yet deployed or audited.`,
+    description: `The full Solidity source of every ${BRAND.name} contract, with file hashes. Deployed on Elysium, not yet audited.`,
   },
   "/terms": { title: `Terms of use · ${BRAND.name}`, description: `The rules for using ${BRAND.name}: credits, refunds, acceptable use and the $${T} token.` },
   "/privacy": { title: `Privacy · ${BRAND.name}`, description: `What ${BRAND.name} stores when you use the forge, what is public onchain, and what is never collected.` },

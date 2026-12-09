@@ -1,5 +1,5 @@
 import { BRAND } from "../lib/brand";
-import { API_URL, LEDGER_PUBLIC } from "../lib/config";
+import { API_URL, FORN, LEDGER_PUBLIC } from "../lib/config";
 import { useStats, useX402 } from "../lib/data";
 import { PageHero } from "../components/PageHero";
 import { Button, Chip, CopyButton, Heading, Lead, Section } from "../components/ui";
@@ -13,7 +13,7 @@ export default function Ledger() {
     { k: "x402 treasury", v: x.data?.payTo, note: "Receives every x402 payment" },
     ...(x.data?.networks ?? []).map((n) => ({ k: `x402 relayer · ${n.name}`, v: n.relayer, note: `Pays gas · ${n.relayerGasHype ?? "?"} HYPE left` })),
     ...(x.data?.networks ?? []).map((n) => ({ k: `USDC · ${n.name}`, v: n.asset, note: `${n.network} · ${n.scheme}` })),
-    { k: `$${BRAND.ticker} token`, v: c.token, note: "Launches on Montra" },
+    { k: `$${BRAND.ticker} token`, v: c.token ?? FORN.address, note: "Live on Montra" },
     { k: "ComputeCredits", v: c.credits, note: "Deposits and hourly burn" },
     { k: "UsageReceipts", v: c.receipts, note: "Hourly Merkle roots of billed jobs" },
     { k: "BuybackBurner", v: c.buybackBurner, note: "Buys and burns with treasury HYPE" },

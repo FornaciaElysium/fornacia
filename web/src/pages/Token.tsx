@@ -1,5 +1,7 @@
 import { Flame, Hand, Landmark, Coins, Sprout } from "lucide-react";
 import { BRAND } from "../lib/brand";
+import { FORN } from "../lib/config";
+import { TokenAddress } from "../components/TokenAddress";
 import { useStats } from "../lib/data";
 import { toRoman } from "../lib/motion";
 import { Seal } from "../components/Seal";
@@ -46,13 +48,16 @@ export default function Token() {
           </div>
         }
       >
-        <div className="flex flex-wrap items-center gap-3">
-          <Chip tone="soon" ping>
-            Launches on Montra · Elysium
-          </Chip>
-          <Button to="/app" kind="secondary">
-            Use the forge today
-          </Button>
+        <div className="flex flex-col gap-5">
+          <TokenAddress className="max-w-[560px]" />
+          <div className="flex flex-wrap items-center gap-3">
+            <Button href={FORN.montra} arrow>
+              Trade on Montra
+            </Button>
+            <Button to="/app" kind="secondary">
+              Use the forge today
+            </Button>
+          </div>
         </div>
       </PageHero>
 
