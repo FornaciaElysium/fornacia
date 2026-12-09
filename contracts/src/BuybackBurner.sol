@@ -4,6 +4,7 @@ pragma solidity ^0.8.28;
 import {Ownable2Step, Ownable} from "@openzeppelin/contracts/access/Ownable2Step.sol";
 import {ReentrancyGuard} from "@openzeppelin/contracts/utils/ReentrancyGuard.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
+import {SafeCast} from "@openzeppelin/contracts/utils/math/SafeCast.sol";
 import {PriceOracle} from "./PriceOracle.sol";
 
 struct PoolKey {
@@ -78,6 +79,7 @@ contract BuybackBurner is Ownable2Step, ReentrancyGuard {
     error InsufficientBalance();
     error BadLimits();
     error TransferFailed();
+    error ZeroAddress();
 
     constructor(
         address owner_,
@@ -89,6 +91,8 @@ contract BuybackBurner is Ownable2Step, ReentrancyGuard {
         address treasury_,
         address keeper_
     ) Ownable(owner_) {
+        // returnToTreasury can only ever pay `treasury`, which is immutable: it must be real
+        if (treasury_ == address(0)) revert ZeroAddress();
         token = token_;
         router = router_;
         oracle = oracle_;
@@ -142,7 +146,8 @@ contract BuybackBurner is Ownable2Step, ReentrancyGuard {
         uint256 hypeUsd = oracle.twap(hypeFeed, twapWindow); // USD per HYPE, 1e18
         uint256 tokenUsd = oracle.twap(tokenFeed, twapWindow); // USD per token, 1e18
         uint256 fair = (uint256(amountIn) * hypeUsd) / tokenUsd;
-        return uint128((fair * (10_000 - maxSlippageBps)) / 10_000);
+        // revert rather than truncate: a wrapped-around minimum would let the swap return almost nothing
+        return SafeCast.toUint128((fair * (10_000 - maxSlippageBps)) / 10_000);
     }
 
     // ------------------------------------------------------------------ admin

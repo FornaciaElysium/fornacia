@@ -1,7 +1,7 @@
-import { useEffect, useState } from "react";
+import { Component, useEffect, useState, type ReactNode } from "react";
 import { Link, NavLink, Outlet, useLocation } from "react-router-dom";
 import { Menu, X } from "lucide-react";
-import { applyMeta } from "../lib/seo";
+import { applyMeta, isAppPath } from "../lib/seo";
 import { BRAND } from "../lib/brand";
 import { API_URL } from "../lib/config";
 import { useStats } from "../lib/data";
@@ -239,6 +239,48 @@ function Footer() {
   );
 }
 
+const RELOADED = "fx.reloaded";
+
+/**
+ * A page that throws while rendering, or whose code chunk is gone after a deploy, must not blank the
+ * whole site. A missing chunk reloads the page once (the new build has it); anything else shows a
+ * short notice and keeps the header and footer.
+ */
+class PageBoundary extends Component<{ path: string; children: ReactNode }, { failed: boolean; path: string }> {
+  state = { failed: false, path: this.props.path };
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+  // a new route gets a fresh try (a key would remount the wallet providers on every /app tab)
+  static getDerivedStateFromProps(props: { path: string }, state: { path: string }) {
+    return props.path === state.path ? null : { failed: false, path: props.path };
+  }
+  componentDidCatch(error: unknown) {
+    document.documentElement.classList.remove("swarm-boot"); // never leave the notice hidden
+    const msg = String((error as Error)?.message ?? error);
+    if (/dynamically imported module|module script failed|Loading chunk/i.test(msg)) {
+      try {
+        if (!sessionStorage.getItem(RELOADED)) {
+          sessionStorage.setItem(RELOADED, "1");
+          window.location.reload();
+        }
+      } catch {
+        /* storage blocked: show the notice */
+      }
+    }
+  }
+  render() {
+    if (!this.state.failed) return this.props.children;
+    return (
+      <div className="wrap flex min-h-[60dvh] flex-col items-start justify-center gap-5 py-24" role="alert">
+        <h1 className="display text-[40px] text-marble">This page failed to load.</h1>
+        <p className="text-[15.5px] text-marble-2">Reload to try again. If it keeps happening, the forge may be updating.</p>
+        <Button onClick={() => window.location.reload()}>Reload</Button>
+      </div>
+    );
+  }
+}
+
 export function Layout() {
   const loc = useLocation();
   useEffect(() => applyMeta(loc.pathname.replace(/\/+$/, "") || "/"), [loc.pathname]);
@@ -259,10 +301,12 @@ export function Layout() {
       </a>
       <Nav />
       <main id="main" className="flex-1">
-        <Outlet />
+        <PageBoundary path={loc.pathname}>
+          <Outlet />
+        </PageBoundary>
       </main>
       <Footer />
-      {!loc.pathname.startsWith("/app") && <Swarm />}
+      {!isAppPath(loc.pathname) && <Swarm />}
     </div>
   );
 }

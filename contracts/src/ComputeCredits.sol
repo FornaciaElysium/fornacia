@@ -36,6 +36,7 @@ contract ComputeCredits is Ownable2Step, ReentrancyGuard, Pausable {
     mapping(address => mapping(uint256 => uint256)) public depositedOnDay; // asset => day => amount
     mapping(address => mapping(uint256 => uint256)) public refundedOnDay; // asset => day => amount
     mapping(bytes32 => bool) public refundUsed;
+    mapping(bytes32 => bool) public burnBatchUsed; // a resent burn batch must not burn twice
     uint256 public tokenHeldForCredits; // project-token balance that backs unburned credits
     uint256 public totalBurned;
 
@@ -52,6 +53,7 @@ contract ComputeCredits is Ownable2Step, ReentrancyGuard, Pausable {
     error BelowMinimum();
     error DailyCapReached(address asset);
     error RefundReplay(bytes32 refundId);
+    error BatchReplay(bytes32 batchId);
     error RefundCapReached(address asset);
     error InsufficientHeld();
     error TransferFailed();
@@ -107,7 +109,11 @@ contract ComputeCredits is Ownable2Step, ReentrancyGuard, Pausable {
     // ------------------------------------------------------------------ operator
 
     /// @notice Burn project tokens behind credits that were consumed. Run hourly by the gateway.
+    ///         Each `batchId` burns once, so a batch the gateway resends (e.g. a slow first
+    ///         transaction that is mined after all) cannot burn the same credits twice.
     function burnUsed(uint256 amount, bytes32 batchId) external onlyOperator nonReentrant {
+        if (burnBatchUsed[batchId]) revert BatchReplay(batchId);
+        burnBatchUsed[batchId] = true;
         if (amount > tokenHeldForCredits) revert InsufficientHeld();
         tokenHeldForCredits -= amount;
         totalBurned += amount;

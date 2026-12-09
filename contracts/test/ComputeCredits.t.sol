@@ -111,6 +111,27 @@ contract ComputeCreditsTest is Test {
         credits.withdraw(address(usdc), 0);
     }
 
+    function test_burnBatchCannotBeReplayed() public {
+        vm.startPrank(alice);
+        token.approve(address(credits), 100 ether);
+        credits.depositToken(address(token), 100 ether, 0);
+        vm.stopPrank();
+
+        vm.prank(operator);
+        credits.burnUsed(10 ether, bytes32("batch-1"));
+        // the gateway resends a batch whose first transaction was slow: it must not burn twice
+        vm.prank(operator);
+        vm.expectRevert(abi.encodeWithSelector(ComputeCredits.BatchReplay.selector, bytes32("batch-1")));
+        credits.burnUsed(10 ether, bytes32("batch-1"));
+        assertTrue(credits.burnBatchUsed(bytes32("batch-1")));
+        assertEq(credits.tokenHeldForCredits(), 90 ether);
+        assertEq(credits.totalBurned(), 10 ether);
+
+        vm.prank(operator);
+        credits.burnUsed(10 ether, bytes32("batch-2"));
+        assertEq(credits.tokenHeldForCredits(), 80 ether);
+    }
+
     function test_pause() public {
         vm.prank(operator);
         credits.pause();

@@ -4,6 +4,7 @@ pragma solidity ^0.8.28;
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {SafeERC20} from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
 import {ReentrancyGuard} from "@openzeppelin/contracts/utils/ReentrancyGuard.sol";
+import {SafeCast} from "@openzeppelin/contracts/utils/math/SafeCast.sol";
 
 /// @notice The part of a Montra LaunchToken this contract uses: holder rewards it earns as a holder.
 interface IRewardToken {
@@ -64,12 +65,16 @@ contract TokenStaking is ReentrancyGuard {
     error TransferFailed();
     error BadCooldown();
     error BelowMinimum();
+    error BadRewardAsset();
 
     constructor(IERC20 token_, uint64 cooldown_) {
         if (cooldown_ < 1 days || cooldown_ > 30 days) revert BadCooldown();
         token = token_;
         cooldown = cooldown_;
         rewardAsset = IRewardToken(address(token_)).rewardAsset();
+        // the reward balance is read from this contract's holdings: if rewards were paid in the
+        // staked token itself, staked principal would be shared out as rewards
+        if (rewardAsset == address(token_)) revert BadRewardAsset();
     }
 
     /// Native rewards arrive here from the token's claim; anything else sent is shared with stakers.
@@ -104,7 +109,7 @@ contract TokenStaking is ReentrancyGuard {
         totalStaked -= amount;
         _resetDebt(msg.sender);
         Unbonding storage u = unbonding[msg.sender];
-        u.amount += uint128(amount);
+        u.amount += SafeCast.toUint128(amount);
         u.readyAt = uint64(block.timestamp) + cooldown;
         totalUnbonding += amount;
         emit UnstakeRequested(msg.sender, amount, staked[msg.sender], u.readyAt);
@@ -169,7 +174,14 @@ contract TokenStaking is ReentrancyGuard {
     /// Pull the token's rewards (best effort: a failing claim never blocks staking or exits),
     /// then spread any new reward-asset balance over current stakers.
     function _sync() internal {
-        try IRewardToken(address(token)).claimRewards() {} catch {}
+        // Low-level call with no return data copied or decoded: a high-level try/catch would still
+        // revert here if the token returned malformed data, and that would block requestUnstake.
+        address t = address(token);
+        bytes4 sel = IRewardToken.claimRewards.selector;
+        assembly ("memory-safe") {
+            mstore(0x00, sel)
+            pop(call(gas(), t, 0, 0x00, 0x04, 0x00, 0x00))
+        }
         if (totalStaked == 0) return; // held until there are stakers
         uint256 fresh = _rewardBalance() - reserved;
         if (fresh == 0) return;

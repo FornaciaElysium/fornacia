@@ -15,7 +15,7 @@ import {
 import { privateKeyToAccount } from "viem/accounts";
 import { elysium } from "./chain.ts";
 import type { Config } from "./config.ts";
-import { createJob, JobError, type Ctx, type JobView } from "./jobs.ts";
+import { createJob, JobError, priceFor, type Ctx, type JobView } from "./jobs.ts";
 import { credit, ensureUser } from "./ledger.ts";
 import { modelById } from "./models.ts";
 
@@ -264,7 +264,7 @@ export function priceOf(modelId: string, input: unknown): bigint {
   if (!spec) throw new JobError(404, `unknown model ${modelId}`);
   const parsed = spec.input.safeParse(input ?? {});
   if (!parsed.success) throw new JobError(400, parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; "));
-  return spec.priceMicro(parsed.data);
+  return priceFor(spec, parsed.data);
 }
 
 export interface Requirements {
@@ -449,10 +449,12 @@ export async function payAndRun(ctx: Ctx, rails: Rail[], header: string, modelId
   // Cheap checks before any transaction: the job must be able to start for this wallet.
   const failed = await db.query(`SELECT COUNT(*) AS n FROM x402_payments WHERE owner = $1 AND status = 'failed' AND created_at > now() - interval '1 hour'`, [owner]);
   if (Number(failed.rows[0]?.n ?? 0) >= MAX_FAILED_PER_HOUR) throw new PaymentError("too many failed payments from this wallet in the last hour; try again later", 429);
-  const user = await ensureUser(db, owner);
-  const who = { user, apiKeyId: null, dailyCapMicro: null };
+  // No account is created before the payment settles: a valid signature alone must not add users.
   const t = await ctx.tierOf(owner);
-  const open = await db.query(`SELECT COUNT(*) AS n FROM jobs WHERE user_id = $1 AND status IN ('queued','running')`, [user.id]);
+  const open = await db.query(
+    `SELECT COUNT(*) AS n FROM jobs j JOIN users u ON u.id = j.user_id WHERE u.wallet = $1 AND j.status IN ('queued','running')`,
+    [owner],
+  );
   if (Number(open.rows[0]?.n ?? 0) >= t.perks.concurrentJobs) throw new PaymentError(`this wallet already runs ${t.perks.concurrentJobs} job(s); wait for it to finish`, 409);
   if (ctx.provider.supports && !ctx.provider.supports(modelId)) throw new PaymentError("this model is not available yet", 503);
   await v.usable();
@@ -490,6 +492,8 @@ export async function payAndRun(ctx: Ctx, rails: Rail[], header: string, modelId
   if (tx.status !== "success" || !tx.hash) return fail(tx.why ?? "USDC transfer failed onchain");
 
   // Paid. Book it as credits on the payer's account, then run the job from those credits.
+  const user = await ensureUser(db, owner);
+  const who = { user, apiKeyId: null, dailyCapMicro: null };
   await bookPaid(db, payId, user.id, tx.hash, v.value, owner, v.nonceKey);
   let job: JobView;
   try {

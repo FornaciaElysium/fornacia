@@ -9,9 +9,15 @@ export class ApiError extends Error {
 }
 
 const TOKEN_KEY = "fx.session";
+/** Fired on window whenever this tab changes the token (the `storage` event covers other tabs). */
+export const SESSION_EVENT = "fx-session";
 export const session = {
   get: () => (typeof localStorage === "undefined" ? null : localStorage.getItem(TOKEN_KEY)),
-  set: (t: string | null) => (t ? localStorage.setItem(TOKEN_KEY, t) : localStorage.removeItem(TOKEN_KEY)),
+  set: (t: string | null) => {
+    if (t) localStorage.setItem(TOKEN_KEY, t);
+    else localStorage.removeItem(TOKEN_KEY);
+    window.dispatchEvent(new Event(SESSION_EVENT));
+  },
 };
 
 async function call<T>(method: string, path: string, body?: unknown, auth = false): Promise<T> {
@@ -22,10 +28,23 @@ async function call<T>(method: string, path: string, body?: unknown, auth = fals
   const res = await fetch(`${API_URL}${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
   const data = (await res.json().catch(() => ({}))) as T & { error?: string };
   if (!res.ok) {
-    if (res.status === 401 && auth) session.set(null);
-    throw new ApiError(res.status, data.error ?? `request failed (${res.status})`);
+    // An expired session signs out everywhere, but a late answer to a request made with an older
+    // token must not sign out the session that replaced it.
+    if (res.status === 401 && auth && t && session.get() === t) session.set(null);
+    throw new ApiError(res.status, typeof data.error === "string" ? data.error : `request failed (${res.status})`);
   }
   return data;
+}
+
+/** Only http(s) URLs from the API ever reach an href or src: never javascript:, data: or the like. */
+export function safeUrl(u: unknown): string | undefined {
+  if (typeof u !== "string") return undefined;
+  try {
+    const p = new URL(u, window.location.origin);
+    return p.protocol === "https:" || p.protocol === "http:" ? p.href : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 // ---- public data
@@ -143,7 +162,7 @@ export const api = {
   me: () => call<Account>("GET", "/v1/me", undefined, true),
   generate: (model: string, input: unknown, useFree = true) => call<Job>("POST", "/v1/generate", { model, input, useFree }, true),
   jobs: (limit = 50) => call<{ jobs: Job[] }>("GET", `/v1/jobs?limit=${limit}`, undefined, true).then((r) => r.jobs),
-  job: (id: string) => call<Job>("GET", `/v1/jobs/${id}`, undefined, true),
+  job: (id: string) => call<Job>("GET", `/v1/jobs/${encodeURIComponent(id)}`, undefined, true),
   keys: () => call<{ keys: ApiKey[] }>("GET", "/v1/keys", undefined, true).then((r) => r.keys),
   createKey: (label: string, dailyCapUsd?: number) => call<{ id: number; key: string }>("POST", "/v1/keys", { label, dailyCapUsd }, true),
   revokeKey: (id: number) => call<Record<string, never>>("DELETE", `/v1/keys/${id}`, undefined, true),

@@ -17,7 +17,7 @@ export interface Balance {
   stableMicro: bigint;
   tokenMicro: bigint;
   tokenUnits: bigint;
-  /** GPU Yield: daily credits for stakers, spent first. */
+  /** Stake credit: daily credits for stakers, spent first. */
   yieldMicro: bigint;
   totalMicro: bigint;
 }
@@ -93,7 +93,7 @@ export interface Charge {
 }
 
 /**
- * Take `micro` credits: GPU Yield first (use it or it caps out), then the token bucket, then
+ * Take `micro` credits: stake credit first (use it or it caps out), then the token bucket, then
  * stable. The token units behind the token part are only released for burning when the job
  * settles (see settle), so failed jobs restore them.
  */
@@ -136,7 +136,7 @@ export async function charge(q: Queryable, userId: number, ref: string, micro: b
 }
 
 /**
- * Grant GPU Yield for `day`. Idempotent per (day, user). Unused yield piles up to `capMicro`.
+ * Grant stake credit for `day`. Idempotent per (day, user). Unused yield piles up to `capMicro`.
  */
 export async function grantYield(q: Queryable, userId: number, day: number, micro: bigint, capMicro: bigint): Promise<boolean> {
   if (micro <= 0n) return false;

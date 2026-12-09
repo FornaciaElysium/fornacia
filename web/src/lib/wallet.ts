@@ -14,7 +14,6 @@ import { defineChain } from "viem";
 import { createSiweMessage } from "viem/siwe";
 import { ELYSIUM } from "./config";
 import { api, session } from "./api";
-import { notifySession } from "./session";
 
 export const elysium = defineChain({
   id: ELYSIUM.id,
@@ -85,20 +84,13 @@ export const siweAdapter = createAuthenticationAdapter<string>({
     try {
       const r = await api.verify(message, signature);
       session.set(r.token);
-      notifySession();
       return true;
     } catch (e) {
       lastAuthError = `Sign-in failed: ${(e as Error).message?.split("\n")[0] || "try again"}.`;
       return false;
     }
   },
-  signOut: async () => {
-    session.set(null);
-    notifySession();
-  },
+  signOut: async () => session.set(null),
 });
 
-export const signOut = () => {
-  session.set(null);
-  notifySession();
-};
+export const signOut = () => session.set(null);

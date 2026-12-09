@@ -92,6 +92,33 @@ contract HolderEarnTest is Test {
         earn.claim(alice, 2 ether, _proof(lb));
     }
 
+    function test_claimsCappedAtDeclaredAllocation() public {
+        vm.deal(address(earn), 5 ether);
+        // a bad root whose leaves (2 + 1 HYPE) exceed its declared allocation (2 HYPE)
+        bytes32 la = _leaf(alice, 2 ether);
+        bytes32 lb = _leaf(bob, 1 ether);
+        vm.prank(distributor);
+        earn.proposeRoot(1, _pair(la, lb), 2 ether);
+        vm.warp(block.timestamp + 1 hours);
+        earn.claim(alice, 2 ether, _proof(lb));
+        vm.expectRevert(abi.encodeWithSelector(HolderEarn.ExceedsAllocation.selector, 3 ether, 2 ether));
+        earn.claim(bob, 1 ether, _proof(la));
+        // the HYPE beyond the allocation stays for later epochs
+        assertEq(address(earn).balance, 3 ether);
+        assertEq(earn.surplus(), 3 ether);
+    }
+
+    function test_vetoOnlyBeforeLive() public {
+        vm.deal(address(earn), 3 ether);
+        _propose(1, 2 ether, 1 ether);
+        vm.warp(block.timestamp + 1 hours); // live now, even before anyone promotes it
+        vm.expectRevert(bytes("none"));
+        earn.vetoPending();
+        vm.prank(alice);
+        vm.expectRevert();
+        earn.vetoPending();
+    }
+
     function test_surplus() public {
         vm.deal(address(earn), 5 ether);
         _propose(1, 2 ether, 1 ether);
@@ -159,6 +186,32 @@ contract UsageReceiptsTest is Test {
         vm.prank(operator);
         vm.expectRevert(abi.encodeWithSelector(UsageReceipts.AlreadySealed.selector, 99));
         receipts.seal(99, root, 2);
+    }
+
+    function _receipt(bytes32 jobId, uint256 cost) internal pure returns (UsageReceipts.Receipt memory) {
+        return UsageReceipts.Receipt(jobId, address(0xA11CE), keccak256("flux-dev"), 1, cost, 360_000);
+    }
+
+    function test_verifyReceiptHashesTheLeaf() public {
+        UsageReceipts.Receipt memory a = _receipt(bytes32("jobA"), 1_500);
+        UsageReceipts.Receipt memory b = _receipt(bytes32("jobB"), 900);
+        // the same leaf encoding as the gateway's StandardMerkleTree
+        bytes32 la = keccak256(bytes.concat(keccak256(abi.encode(a.jobId, a.account, a.model, a.units, a.costMicroUsd, a.finishedAt))));
+        bytes32 lb = keccak256(bytes.concat(keccak256(abi.encode(b.jobId, b.account, b.model, b.units, b.costMicroUsd, b.finishedAt))));
+        assertEq(receipts.receiptLeaf(a), la);
+        bytes32 root = la < lb ? keccak256(abi.encodePacked(la, lb)) : keccak256(abi.encodePacked(lb, la));
+        vm.prank(operator);
+        receipts.seal(99, root, 2);
+
+        bytes32[] memory proof = new bytes32[](1);
+        proof[0] = lb;
+        assertTrue(receipts.verifyReceipt(99, a, proof));
+        a.costMicroUsd = 1; // a tampered receipt does not verify
+        assertFalse(receipts.verifyReceipt(99, a, proof));
+
+        // the raw check accepts an inner node (here the root) as a "leaf"; verifyReceipt cannot be
+        // fed one because it hashes a full receipt itself
+        assertTrue(receipts.verify(99, root, new bytes32[](0)));
     }
 
     function test_cannotSealCurrentHour() public {

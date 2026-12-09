@@ -54,7 +54,7 @@ const schema = z.object({
   TIER_HOLD_HOURS: z.coerce.number().default(24), // tier uses the lowest balance over this window
   GLOBAL_DAILY_FREE_MICRO: z.coerce.number().default(5_000_000), // $5 / day across all holders
 
-  // GPU Yield: stakers share a daily budget of GPU credits, funded from paid revenue
+  // Stake credit: stakers share a daily budget of GPU credits, funded from paid revenue
   YIELD_REVENUE_BPS: z.coerce.number().min(0).max(5000).default(1000), // share of yesterday's paid revenue
   YIELD_MIN_DAILY_USD: z.coerce.number().min(0).default(0), // floor we fund ourselves (0 = none)
   YIELD_MAX_DAILY_USD: z.coerce.number().min(0).default(200),

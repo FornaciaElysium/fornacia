@@ -5,7 +5,6 @@ Output: a textured GLB uploaded to the gateway as model.glb (or inline as model_
         {"faces", "seed", "ms"}.
 """
 import io
-import random
 import time
 
 import runpod
@@ -15,10 +14,11 @@ from PIL import Image
 from trellis.pipelines import TrellisImageTo3DPipeline
 from trellis.utils import postprocessing_utils
 
-from wcommon import deliver, fetch_public, safe
+from wcommon import InputError, deliver, fetch_public, safe, seed_of
 
 MAX_IMAGE_BYTES = 15 * 1024 * 1024
-Image.MAX_IMAGE_PIXELS = 40_000_000  # refuse decompression bombs
+MAX_PIXELS = 40_000_000  # refuse decompression bombs: checked from the header, before decoding
+Image.MAX_IMAGE_PIXELS = MAX_PIXELS
 
 pipeline = TrellisImageTo3DPipeline.from_pretrained("/models/trellis")
 pipeline.cuda()
@@ -28,16 +28,19 @@ def _handle(job):
     inp = job.get("input") or {}
     url = inp.get("imageUrl")
     if not url:
-        raise ValueError("imageUrl is required")
+        raise InputError("imageUrl is required")
+    seed = seed_of(inp)
     data = fetch_public(url, MAX_IMAGE_BYTES, "imageUrl")
     try:
-        image = Image.open(io.BytesIO(data))
-        if image.format not in ("PNG", "JPEG", "WEBP"):
-            raise ValueError("imageUrl must be a PNG, JPEG or WebP image")
+        # only these three decoders ever see the bytes
+        image = Image.open(io.BytesIO(data), formats=("PNG", "JPEG", "WEBP"))
+        if image.width * image.height > MAX_PIXELS:
+            raise InputError(f"imageUrl is larger than {MAX_PIXELS // 1_000_000} megapixels")
         image.load()
-    except (OSError, Image.DecompressionBombError):
-        raise ValueError("imageUrl is not a readable image")
-    seed = int(inp["seed"]) if inp.get("seed") is not None else random.randint(0, 2**31 - 1)
+    except InputError:
+        raise
+    except (OSError, ValueError, Image.DecompressionBombError):
+        raise InputError("imageUrl must be a readable PNG, JPEG or WebP image")
 
     t0 = time.time()
     with torch.no_grad():

@@ -5,14 +5,13 @@ Output: the PNG is uploaded to the gateway as image.png (or inline as image_base
         {"width", "height", "seed", "ms"}.
 """
 import io
-import random
 import time
 
 import runpod
 import torch
 from diffusers import ZImagePipeline
 
-from wcommon import deliver, safe
+from wcommon import InputError, deliver, safe, seed_of, text_of
 
 SIZES = {"1:1": (1024, 1024), "16:9": (1344, 768), "9:16": (768, 1344), "4:3": (1152, 864), "3:4": (864, 1152)}
 
@@ -27,16 +26,12 @@ else:
 
 def _handle(job):
     inp = job.get("input") or {}
-    prompt = str(inp.get("prompt", "")).strip()
-    if not prompt:
-        raise ValueError("prompt is required")
-    if len(prompt) > 2000:
-        raise ValueError("prompt longer than 2000 characters")
+    prompt = text_of(inp, "prompt", 2000)
     aspect = str(inp.get("aspect", "1:1"))
     if aspect not in SIZES:
-        raise ValueError("unsupported aspect")
+        raise InputError("unsupported aspect")
     w, h = SIZES[aspect]
-    seed = int(inp["seed"]) if inp.get("seed") is not None else random.randint(0, 2**31 - 1)
+    seed = seed_of(inp)
 
     t0 = time.time()
     image = pipe(

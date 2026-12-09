@@ -9,6 +9,14 @@ import "./index.css";
 const queryClient = new QueryClient({ defaultOptions: { queries: { refetchOnWindowFocus: false } } });
 
 (window as unknown as { __fx?: boolean }).__fx = true; // public/boot.js: the app started
+// the app came up: a later missing chunk may reload once again (components/Layout PageBoundary)
+setTimeout(() => {
+  try {
+    sessionStorage.removeItem("fx.reloaded");
+  } catch {
+    /* storage blocked */
+  }
+}, 10_000);
 document.documentElement.classList.remove("no-js");
 startReveal();
 

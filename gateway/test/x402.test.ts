@@ -210,6 +210,8 @@ describe("x402 (USDC permit on Elysium)", () => {
     const e = await setup();
     e.chain.balances.set(e.payer.address.toLowerCase(), 5_000n);
     expect((await e.gen(await e.sign({ value: 10_000n }))).body.error).toMatch(/balance/);
+    // a valid signature that never paid does not create an account
+    expect((await e.db.query(`SELECT COUNT(*)::int AS n FROM users`)).rows[0]).toEqual({ n: 0 });
     e.chain.balances.set(e.payer.address.toLowerCase(), 1_000_000n);
     e.chain.setGas(10n ** 15n);
     expect((await e.gen(await e.sign({ value: 10_000n }))).status).toBe(503);

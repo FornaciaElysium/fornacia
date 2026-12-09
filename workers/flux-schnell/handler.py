@@ -5,14 +5,13 @@ Output: the PNG is uploaded to the gateway as image.png (or inline as image_base
         {"width", "height", "seed", "ms"}.
 """
 import io
-import random
 import time
 
 import runpod
 import torch
 from diffusers import FluxPipeline
 
-from wcommon import deliver, safe
+from wcommon import InputError, deliver, int_of, safe, seed_of, text_of
 
 MIN_SIDE, MAX_SIDE = 256, 1536
 
@@ -25,22 +24,18 @@ else:
 pipe.vae.enable_tiling()
 
 
-def _side(v, default):
-    v = int(v if v is not None else default)
+def _side(inp, key):
+    v = int_of(inp, key, 1024)
     if not MIN_SIDE <= v <= MAX_SIDE:
-        raise ValueError(f"width and height must be {MIN_SIDE} to {MAX_SIDE}")
+        raise InputError(f"width and height must be {MIN_SIDE} to {MAX_SIDE}")
     return v - v % 16  # FLUX works on multiples of 16
 
 
 def _handle(job):
     inp = job.get("input") or {}
-    prompt = str(inp.get("prompt", "")).strip()
-    if not prompt:
-        raise ValueError("prompt is required")
-    if len(prompt) > 2000:
-        raise ValueError("prompt longer than 2000 characters")
-    w, h = _side(inp.get("width"), 1024), _side(inp.get("height"), 1024)
-    seed = int(inp["seed"]) if inp.get("seed") is not None else random.randint(0, 2**31 - 1)
+    prompt = text_of(inp, "prompt", 2000)
+    w, h = _side(inp, "width"), _side(inp, "height")
+    seed = seed_of(inp)
 
     t0 = time.time()
     image = pipe(

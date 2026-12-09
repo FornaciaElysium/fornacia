@@ -23,11 +23,11 @@ address is set, so the gateway runs the same before and after launch.
 | `GET /v1/openapi.json`, `GET /skill.md` | – | OpenAPI 3.1 description; instructions for coding agents |
 | `POST /mcp` | key | MCP server (Streamable HTTP, JSON-RPC, stateless): account, models, estimate, generate, jobs, receipts, GPU rental |
 | `GET /v1/tiers` | – | tier lines in USD and tokens, perks, price |
-| `GET /v1/yield` | – | GPU Yield: latest daily budget, stakers, USD per million staked tokens per day |
+| `GET /v1/yield` | – | Stake credit: latest daily budget, stakers, USD per million staked tokens per day |
 | `GET /v1/earn/:wallet` | – | HYPE allocated to a wallet, claimed so far, and the Merkle proof to claim the rest |
 | `GET /v1/capacity` | – | rentable GPUs: our price, whether it can start now, hours left in its budget |
 | `POST /v1/auth/nonce` → `POST /v1/auth/verify` | – | Sign-In with Ethereum (EIP-4361); smart wallets via ERC-1271/6492 |
-| `GET /v1/me` | session / key | balance (incl. GPU Yield), staked tokens, tier, deposit account |
+| `GET /v1/me` | session / key | balance (incl. stake credit), staked tokens, tier, deposit account |
 | `POST/GET/DELETE /v1/keys` | session | API keys (`gpk_…`) with optional daily spend cap |
 | `POST /v1/generate` | session / key | `{ model, input, useFree? }` |
 | `GET /v1/jobs`, `/v1/jobs/:id` | session / key | job status, output and signed file links |
@@ -43,7 +43,7 @@ Public routes are limited per client IP (`IP_RATE_PER_MIN`); signed-in calls per
 
 1. User pays HYPE / USDC / token to `ComputeCredits` (`account` = their deposit tag). The indexer
    waits `CONFIRMATIONS`, prices the deposit with the oracle (min of spot and TWAP), books credits once.
-2. Credits are spent in this order: GPU Yield, token-bought credits, then the rest. Jobs are charged
+2. Credits are spent in this order: stake credit, token-bought credits, then the rest. Jobs are charged
    up front and refunded in full on failure; pods are billed every minute by the second and stopped
    automatically before the owner's credit runs out.
 3. Token units behind used credits are burned hourly (`burnUsed`). Finished jobs are sealed hourly
@@ -54,7 +54,7 @@ Public routes are limited per client IP (`IP_RATE_PER_MIN`); signed-in calls per
 - **Tiers** (Holder / Pro / Elite) are set in USD and converted to tokens from the 7-day average price,
   daily. A wallet's holding = its balance + its stake, lowest over 24 h. Perks: free daily outputs,
   API rate and concurrency, priority, early access to new models, and which GPU classes can be rented.
-- **GPU Yield**: stakers share a daily budget of GPU credits (`YIELD_REVENUE_BPS` of the previous
+- **Stake credit**: stakers share a daily budget of GPU credits (`YIELD_REVENUE_BPS` of the previous
   day's paid revenue, within `YIELD_MIN/MAX_DAILY_USD`), by stake. Unused yield piles up to
   `YIELD_CAP_DAYS` days of grants. Spent before other credits; never counted as revenue.
 - **Earn**: Montra creator fees go through `FeeSplitter`; daily, new HYPE in `HolderEarn` is shared by

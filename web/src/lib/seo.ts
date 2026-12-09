@@ -51,7 +51,10 @@ export const ROUTE_META: Record<string, Meta> = {
 const APP: Meta = { title: `Forge · ${BRAND.name}`, description: ROUTE_META["/"].description, noindex: true };
 const MISSING: Meta = { title: `Not found · ${BRAND.name}`, description: ROUTE_META["/"].description, noindex: true };
 
-export const metaFor = (path: string): Meta => ROUTE_META[path] ?? (path === "/app" || path.startsWith("/app/") ? APP : MISSING);
+/** The signed-in app: /app and below only (not /apple), matched without case like the router does. */
+export const isAppPath = (path: string) => /^\/app(\/|$)/i.test(path);
+
+export const metaFor = (path: string): Meta => ROUTE_META[path] ?? (isAppPath(path) ? APP : MISSING);
 
 function tag(sel: string, make: () => HTMLElement) {
   let el = document.head.querySelector<HTMLElement>(sel);

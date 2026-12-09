@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { isPublicHttpsUrl, MAX_URL_LENGTH } from "./urls.ts";
 
 /**
  * Phase-1 catalogue: open-weight models we host ourselves on serverless GPUs.
@@ -19,6 +20,8 @@ export interface ModelSpec {
 
 const prompt = z.string().min(1).max(2000);
 const seed = z.number().int().min(0).max(2 ** 31 - 1).optional();
+/** A public https URL for a worker to download (the worker checks again, with the resolved address pinned). */
+const publicUrl = z.string().max(MAX_URL_LENGTH).url().startsWith("https://").refine(isPublicHttpsUrl, "must be a public https URL");
 
 export const models: ModelSpec[] = [
   {
@@ -70,10 +73,12 @@ export const models: ModelSpec[] = [
     title: "TRELLIS image-to-3D",
     license: "MIT",
     // imageUrl: public https only (the worker refuses anything else, so fail before any GPU time)
-    input: z.object({ imageUrl: z.string().url().startsWith("https://"), seed }),
+    input: z.object({ imageUrl: publicUrl, seed }),
     // Measured on RunPod (RTX 4090, 2026-12-08): 23-30 s of GPU per model, plus ~76 s to load
     // the pipeline on a cold worker. A lone job bills about $0.035, back-to-back jobs about $0.008.
-    priceMicro: () => 50_000n,
+    // Priced at $0.08 (was $0.05): most jobs still land on a cold worker (up to ~$0.05 on the 48 GB
+    // pools), and failed jobs are refunded after they have used GPU time.
+    priceMicro: () => 80_000n,
     freeEligible: false,
   },
   {
@@ -82,7 +87,7 @@ export const models: ModelSpec[] = [
     title: "Chatterbox TTS",
     license: "MIT",
     // voiceUrl: public https only (the worker refuses anything else, so fail before any GPU time)
-    input: z.object({ text: z.string().min(1).max(5000), voiceUrl: z.string().url().startsWith("https://").optional() }),
+    input: z.object({ text: z.string().min(1).max(5000), voiceUrl: publicUrl.optional() }),
     // per started 1,000 characters. Measured 2026-12-08: ~26 s of GPU per 1,000 chars,
     // $0.004-0.012 depending on the GPU RunPod assigns, so $0.02 keeps a margin on all of them.
     priceMicro: (i) => 20_000n * BigInt(Math.ceil(String(i.text).length / 1000)),

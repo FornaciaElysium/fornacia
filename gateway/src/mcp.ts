@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { Principal } from "./auth.ts";
 import { brand } from "./brand.ts";
-import { createJob, JobError, listJobs, pollJob, type Ctx } from "./jobs.ts";
+import { createJob, JobError, listJobs, pollJob, priceFor, type Ctx } from "./jobs.ts";
 import { InsufficientCredits } from "./ledger.ts";
 import { modelById, models } from "./models.ts";
 import { capacity, podRow, podView, startPod, stopPod, type PodCtx } from "./pods.ts";
@@ -45,7 +45,7 @@ export function quote(modelId: string, input: unknown): { model: string; priceUs
   if (!spec) throw new JobError(404, `unknown model ${modelId}`);
   const parsed = spec.input.safeParse(input ?? {});
   if (!parsed.success) throw new JobError(400, parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; "));
-  return { model: spec.id, priceUsd: usd(spec.priceMicro(parsed.data)), freeEligible: spec.freeEligible };
+  return { model: spec.id, priceUsd: usd(priceFor(spec, parsed.data)), freeEligible: spec.freeEligible };
 }
 
 export function modelCatalogue(ctx: Ctx) {

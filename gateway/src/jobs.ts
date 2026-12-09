@@ -4,7 +4,7 @@ import { big, type Db } from "./db.ts";
 import { type Principal, keySpentToday } from "./auth.ts";
 import { returnFree, tryUseFree, unixDay } from "./holders.ts";
 import { charge, refundCharge, settle, type Charge } from "./ledger.ts";
-import { modelById } from "./models.ts";
+import { modelById, type ModelSpec } from "./models.ts";
 import type { TierStatus } from "./tiers.ts";
 import { extractOutput, pruneFiles, signedPath, uploadToken, type StoredFile } from "./files.ts";
 import type { GpuProvider } from "./providers/types.ts";
@@ -53,6 +53,16 @@ const SUBMIT_TIMEOUT_MS = 10 * 60_000;
  */
 export const INPUT_FAILS_PER_HOUR = 5;
 
+/**
+ * The price of one output, checked: a price function that returns zero, a negative amount or no
+ * bigint at all (a pricing bug) must never let a job run for free.
+ */
+export function priceFor(spec: ModelSpec, input: Record<string, unknown>): bigint {
+  const p = spec.priceMicro(input);
+  if (typeof p !== "bigint" || p <= 0n) throw new JobError(503, `${spec.title} has no valid price right now`);
+  return p;
+}
+
 export async function createJob(ctx: Ctx, who: Principal, modelId: string, rawInput: unknown, wantFree = true): Promise<JobView> {
   const spec = modelById.get(modelId);
   if (!spec) throw new JobError(404, `unknown model ${modelId}`);
@@ -61,7 +71,7 @@ export async function createJob(ctx: Ctx, who: Principal, modelId: string, rawIn
   const parsed = spec.input.safeParse(rawInput ?? {});
   if (!parsed.success) throw new JobError(400, parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; "));
   const input = parsed.data;
-  const price = spec.priceMicro(input);
+  const price = priceFor(spec, input);
   const id = "0x" + randomBytes(32).toString("hex");
 
   const fails = await ctx.db.query(
@@ -108,15 +118,25 @@ export async function createJob(ctx: Ctx, who: Principal, modelId: string, rawIn
     );
   });
 
+  let ref: string;
   try {
-    const ref = await ctx.provider.submit(modelId, input, {
+    ref = await ctx.provider.submit(modelId, input, {
       jobId: id,
       upload: { url: `${ctx.cfg.PUBLIC_ORIGIN}/v1/upload/${id}`, token: uploadToken(ctx.cfg, id) },
     });
-    await ctx.db.query(`UPDATE jobs SET provider_ref = $2, status = 'running' WHERE id = $1`, [id, ref]);
   } catch (e) {
-    await failJob(ctx, id, `submit failed: ${(e as Error).message}`);
+    // The provider's own error text (status, body, endpoint) stays in the log, not in the job.
+    console.error(`[jobs] submit ${id.slice(0, 10)}:`, (e as Error).message);
+    await failJob(ctx, id, "submit failed: the GPU provider did not accept the job");
+    return (await pollJob(ctx, id))!;
   }
+  // Only a job that is still queued starts running: one failed meanwhile (and refunded) must not
+  // come back to life and deliver an output as well.
+  const started = await ctx.db.query(
+    `UPDATE jobs SET provider_ref = $2, status = 'running' WHERE id = $1 AND status = 'queued' RETURNING id`,
+    [id, ref],
+  );
+  if (!started.rows.length) await ctx.provider.cancel(ref).catch(() => {});
   return (await pollJob(ctx, id))!;
 }
 
@@ -132,7 +152,18 @@ export async function pollJob(ctx: Ctx, id: string, userId?: number): Promise<Jo
     const s = await ctx.provider.status(String(j.provider_ref)).catch(() => null);
     if (s?.state === "done") {
       // big base64 fields go to disk; the row keeps only metadata and file names
-      const { meta, files } = await extractOutput(ctx.cfg, id, s.output);
+      let stored: Awaited<ReturnType<typeof extractOutput>>;
+      try {
+        stored = await extractOutput(ctx.cfg, id, s.output);
+      } catch (e) {
+        // e.g. a full disk: retried on the next poll, but a job must not stay open (and hold the
+        // user's concurrency slot) forever, so past the run timeout it fails and is refunded.
+        if (Date.now() - new Date(String(j.created_at)).getTime() <= RUN_TIMEOUT_MS) throw e;
+        console.error(`[jobs] store output ${id.slice(0, 10)}:`, (e as Error).message);
+        await failJob(ctx, id, "could not store the output");
+        return view(ctx, (await ctx.db.query(`SELECT * FROM jobs WHERE id = $1`, [id])).rows[0]!);
+      }
+      const { meta, files } = stored;
       await ctx.db.tx(async (q) => {
         const upd = await q.query(
           `UPDATE jobs SET status='done', output=$2, finished_at=now() WHERE id=$1 AND status='running' RETURNING id`,

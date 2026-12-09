@@ -45,7 +45,7 @@ export function openApi(origin: string) {
       "/v1/quote": { post: { summary: "Price of one output, without running it", requestBody: { required: true, content: { "application/json": { schema: quoteBody } } }, responses: { 200: json(obj), 400: err, 404: err } } },
       "/v1/tiers": get("Holder tiers in USD and tokens, and their perks"),
       "/v1/stats": get("Public usage: outputs, GPU rental, burns, receipt roots and Earn, with their transactions"),
-      "/v1/yield": get("GPU Yield: latest daily budget for stakers"),
+      "/v1/yield": get("Stake credit: latest daily budget for stakers"),
       "/v1/earn/{wallet}": get("HYPE earned by a wallet and its Merkle proof", { parameters: [idParam("wallet")] }),
       "/v1/capacity": get("Rentable GPUs, prices and availability"),
       "/v1/receipts/job/{id}": get("Onchain receipt proof of one of your jobs", { parameters: [idParam("id")], security: secured }),

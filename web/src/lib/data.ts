@@ -39,7 +39,7 @@ export const MODEL_META: Record<string, { blurb: string; unit: string; price: st
   "trellis-3d": {
     blurb: "One picture in, a textured 3D mesh out. Ready for games, AR and printing.",
     unit: "per model",
-    price: "$0.05 per mesh",
+    price: "$0.08 per mesh",
     input: "imageUrl (https), seed",
     output: "GLB mesh with textures",
     maker: "Microsoft",

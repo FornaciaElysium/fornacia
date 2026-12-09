@@ -38,22 +38,28 @@ async function pgliteDb(url: string): Promise<Db> {
 
 function pgDb(url: string): Db {
   const pool = new pg.Pool({ connectionString: url });
+  // An idle client that loses its connection (database restart, network blip) emits 'error' on the
+  // pool; without a listener Node treats it as uncaught and the whole gateway exits.
+  pool.on("error", (e) => console.error("[db] idle client error:", e.message));
   return {
     async query(sql, params) {
       return (await pool.query(sql, params)) as never;
     },
     async tx(fn) {
       const client = await pool.connect();
+      let broken: Error | undefined;
       try {
         await client.query("BEGIN");
         const out = await fn({ query: (s, p) => client.query(s, p) as never });
         await client.query("COMMIT");
         return out;
       } catch (e) {
-        await client.query("ROLLBACK");
+        // A failed ROLLBACK means the connection is gone: keep the original error, and drop the
+        // client instead of handing a broken one back to the pool.
+        await client.query("ROLLBACK").catch((r: Error) => (broken = r));
         throw e;
       } finally {
-        client.release();
+        client.release(broken);
       }
     },
     close: () => pool.end(),

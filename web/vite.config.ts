@@ -8,7 +8,7 @@ import { defineConfig, type Plugin } from "vite";
 // The contracts' Solidity source, published with the site: `virtual:contract-source` for the /contracts page,
 // and the raw files at /source/<path>.sol. Read from ../contracts/src at build time, so the two never drift.
 function contractSource(): Plugin {
-  const dir = join(__dirname, "../contracts/src");
+  const dir = join(import.meta.dirname, "../contracts/src");
   const ID = "virtual:contract-source";
   const RESOLVED = "\0" + ID;
   const walk = (d: string): string[] =>
@@ -44,8 +44,8 @@ function contractSource(): Plugin {
 export default defineConfig({
   plugins: [react(), tailwindcss(), contractSource()],
   // local only: VITE_API_URL=/api sends calls through this proxy, so the live gateway's CORS list stays tight
-  server: { proxy: { "/api": { target: "https://gpu-api.2-24-205-219.sslip.io", changeOrigin: true, rewrite: (p) => p.replace(/^\/api/, "") } } },
-  preview: { proxy: { "/api": { target: "https://gpu-api.2-24-205-219.sslip.io", changeOrigin: true, rewrite: (p) => p.replace(/^\/api/, "") } } },
+  server: { proxy: { "/api": { target: "https://api.fornacia.com", changeOrigin: true, rewrite: (p) => p.replace(/^\/api/, "") } } },
+  preview: { proxy: { "/api": { target: "https://api.fornacia.com", changeOrigin: true, rewrite: (p) => p.replace(/^\/api/, "") } } },
   build: {
     target: "es2022",
     chunkSizeWarningLimit: 900,

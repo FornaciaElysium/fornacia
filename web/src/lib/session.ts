@@ -1,10 +1,5 @@
 import { useEffect, useState } from "react";
-import { session } from "./api";
-
-const EVENT = "fx-session";
-
-/** Tell every `useSession` that the stored token changed (same tab; `storage` covers other tabs). */
-export const notifySession = () => window.dispatchEvent(new Event(EVENT));
+import { SESSION_EVENT as EVENT, session } from "./api";
 
 /** Session token in localStorage, kept in React state so the UI follows sign-in and sign-out. */
 export function useSession() {

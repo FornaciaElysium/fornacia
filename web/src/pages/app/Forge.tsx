@@ -2,12 +2,26 @@ import { useEffect, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Download, Loader2 } from "lucide-react";
-import { api, ApiError, usd, type Job, type Model, type SchemaProp } from "../../lib/api";
+import { api, ApiError, safeUrl, usd, type Job, type Model, type SchemaProp } from "../../lib/api";
 import { KIND_LABEL, MODEL_META, useModels } from "../../lib/data";
 import { AppShell, useMe } from "../../components/AppShell";
 import { Button, Chip, Label } from "../../components/ui";
 
 type Values = Record<string, string>;
+
+const FINAL = new Set(["done", "failed"]);
+/** A job the gateway will never show us (signed out, not ours, gone): stop polling it. */
+const lost = (e: unknown) => e instanceof ApiError && (e.status === 401 || e.status === 403 || e.status === 404);
+
+/** `value`, once it has stopped changing for `ms`. */
+function useDebounced<T>(value: T, ms: number) {
+  const [v, setV] = useState(value);
+  useEffect(() => {
+    const t = setTimeout(() => setV(value), ms);
+    return () => clearTimeout(t);
+  }, [value, ms]);
+  return v;
+}
 
 const field = "w-full rounded-[4px] border border-seam bg-basalt px-3.5 py-2.5 text-[15px] text-marble placeholder:text-marble-3 transition-colors focus:border-marble-3 focus:outline-none";
 
@@ -99,19 +113,21 @@ export function JobResult({ job }: { job: Job }) {
   return (
     <div className="flex flex-col gap-3">
       {job.files.map((f) => {
+        const url = safeUrl(f.url);
+        if (!url) return null;
         const ct = f.contentType ?? "";
         const media = ct.startsWith("image/") || /\.(png|jpe?g|webp)$/i.test(f.name) ? (
-          <img src={f.url} alt={`Output ${f.name}`} className="w-full rounded-[4px] border border-seam bg-basalt" />
+          <img src={url} alt={`Output ${f.name}`} className="w-full rounded-[4px] border border-seam bg-basalt" />
         ) : ct.startsWith("video/") || /\.mp4$/i.test(f.name) ? (
-          <video src={f.url} controls loop autoPlay muted playsInline className="w-full rounded-[4px] border border-seam bg-basalt" />
+          <video src={url} controls loop autoPlay muted playsInline className="w-full rounded-[4px] border border-seam bg-basalt" />
         ) : ct.startsWith("audio/") || /\.(wav|mp3)$/i.test(f.name) ? (
-          <audio src={f.url} controls className="w-full" />
+          <audio src={url} controls className="w-full" />
         ) : null;
         return (
           <div key={f.name} className="flex flex-col gap-2">
             {media}
-            <a href={f.url} download={f.name} target="_blank" rel="noreferrer" className="inline-flex items-center gap-2 self-start font-mono text-[12.5px] text-marble-2 transition-colors hover:text-marble">
-              <Download className="size-3.5" strokeWidth={1.75} /> {f.name}
+            <a href={url} download={f.name} target="_blank" rel="noreferrer" className="inline-flex items-center gap-2 self-start font-mono text-[12.5px] text-marble-2 transition-colors hover:text-marble">
+              <Download className="size-3.5" strokeWidth={1.75} aria-hidden /> {f.name}
               {f.bytes ? <span className="text-marble-3">· {(f.bytes / 1024).toFixed(0)} KB</span> : null}
             </a>
           </div>
@@ -141,12 +157,14 @@ function Workbench() {
 
   const input = useMemo(() => (model ? toInput(model, values) : {}), [model, values]);
   const required = model?.inputSchema.required ?? [];
-  const ready = model && required.every((k) => values[k]?.trim());
+  const ready = Boolean(model && required.every((k) => values[k]?.trim()));
+  // quote once typing pauses, not on every keystroke; model, input and readiness move together
+  const asked = useDebounced(useMemo(() => ({ id: model?.id, input, ready }), [model?.id, input, ready]), 350);
 
   const quote = useQuery({
-    queryKey: ["quote", model?.id, input],
-    queryFn: () => api.quote(model!.id, input),
-    enabled: Boolean(ready),
+    queryKey: ["quote", asked.id, asked.input],
+    queryFn: () => api.quote(asked.id!, asked.input),
+    enabled: asked.ready && Boolean(asked.id),
     retry: false,
     staleTime: 60_000,
   });
@@ -155,14 +173,17 @@ function Workbench() {
     queryKey: ["job", jobId],
     queryFn: () => api.job(jobId!),
     enabled: Boolean(jobId),
-    refetchInterval: (q) => (q.state.data && (q.state.data.status === "done" || q.state.data.status === "failed") ? false : 2000),
+    refetchInterval: (q) => (FINAL.has(q.state.data?.status ?? "") || lost(q.state.error) ? false : 2000),
+    retry: (n, e) => !lost(e) && n < 2,
   });
+  const jobFinal = FINAL.has(job.data?.status ?? "");
   useEffect(() => {
-    if (job.data?.status === "done" || job.data?.status === "failed") {
+    if (jobFinal) {
       qc.invalidateQueries({ queryKey: ["me"] });
       qc.invalidateQueries({ queryKey: ["jobs"] });
     }
-  }, [job.data?.status, qc]);
+  }, [jobFinal, jobId, qc]);
+  const running = Boolean(job.data && !jobFinal && !lost(job.error));
 
   const free = Number(me.data?.tier.perks.freeDailyUsd ?? 0) > 0 && model?.freeForHolders;
 
@@ -172,6 +193,7 @@ function Workbench() {
     setErr(null);
     try {
       const j = await api.generate(model.id, input, useFree);
+      qc.setQueryData(["job", j.id], j); // show it at once instead of after the first poll
       setJobId(j.id);
     } catch (e) {
       const ae = e as ApiError;
@@ -244,10 +266,10 @@ function Workbench() {
               refunded if it fails
             </span>
           </div>
-          <Button type="submit" disabled={!ready || sending || (job.data && job.data.status !== "done" && job.data.status !== "failed")} className="w-full">
+          <Button type="submit" disabled={!ready || sending || running} className="w-full">
             {sending ? "Sending…" : "Strike"}
           </Button>
-          {err && <p className="text-[14px] leading-relaxed text-cinnabar">{err}</p>}
+          {err && <p role="alert" className="text-[14px] leading-relaxed text-cinnabar">{err}</p>}
         </div>
       </form>
 
@@ -258,6 +280,10 @@ function Workbench() {
         </div>
         {job.data ? (
           <JobResult job={job.data} />
+        ) : job.isError ? (
+          <p role="alert" className="rounded-[4px] border border-cinnabar/40 bg-cinnabar/5 p-5 text-[14.5px] text-marble-2">
+            Could not load this job: {(job.error as Error).message}. It is listed in <Link to="/app/outputs" className="underline decoration-seam-2 underline-offset-4 hover:text-marble">Outputs</Link> once it finishes.
+          </p>
         ) : (
           <div className="flex aspect-square w-full flex-col items-center justify-center gap-3 rounded-[4px] border border-dashed border-seam-2 bg-basalt/60 p-8 text-center">
             <span className="font-display text-[26px] italic text-marble-3">The anvil is waiting.</span>

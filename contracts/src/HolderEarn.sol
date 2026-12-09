@@ -44,6 +44,7 @@ contract HolderEarn is Ownable2Step, ReentrancyGuard {
     error Underfunded(uint256 needed, uint256 available);
     error InvalidProof();
     error NothingToClaim();
+    error ExceedsAllocation(uint256 totalClaimed, uint256 allocated);
     error TransferFailed();
 
     constructor(address owner_, address distributor_, uint64 rootDelay_) Ownable(owner_) {
@@ -104,6 +105,9 @@ contract HolderEarn is Ownable2Step, ReentrancyGuard {
         uint256 amount = cumulative - already;
         claimed[account] = cumulative;
         totalClaimed += amount;
+        // A root's leaves must sum to at most its `allocated`. If a bad root over-allocates, claims
+        // stop at the declared amount instead of spending HYPE that later epochs are owed.
+        if (totalClaimed > active.allocated) revert ExceedsAllocation(totalClaimed, active.allocated);
         (bool ok,) = account.call{value: amount}("");
         if (!ok) revert TransferFailed();
         emit Claimed(account, amount, cumulative);

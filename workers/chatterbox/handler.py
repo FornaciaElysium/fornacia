@@ -6,22 +6,24 @@ Output: {"sample_rate": int, "seconds": float, "chunks": int, "ms": int} plus au
 """
 import copy
 import io
+import math
 import os
 import re
 import tempfile
 import time
-import urllib.parse
 
 import runpod
+import soundfile
 import torch
 import torchaudio
 from chatterbox.tts import ChatterboxTTS
 
-from wcommon import deliver, fetch_public, safe
+from wcommon import InputError, deliver, fetch_public, safe, text_of
 
 MAX_CHARS = 5000
 CHUNK_CHARS = 280  # one generate() call covers ~40 s of speech at most
 MAX_VOICE_BYTES = 10 * 1024 * 1024
+MAX_VOICE_SECONDS = 120  # the model listens to the first ~10 s; a long file only costs memory
 
 model = ChatterboxTTS.from_pretrained(device="cuda")
 DEFAULT_CONDS = copy.deepcopy(model.conds)  # restored before every job: voices never leak between users
@@ -50,15 +52,22 @@ def chunk_text(text):
     return [c for c in chunks if c]
 
 
+def _number(inp, key, default, lo, hi):
+    v = inp.get(key)
+    try:
+        v = float(default if v is None else v)
+    except (TypeError, ValueError):
+        raise InputError(f"{key} must be a number")
+    if not math.isfinite(v):
+        raise InputError(f"{key} must be a number")
+    return min(hi, max(lo, v))
+
+
 def _handle(job):
     inp = job.get("input") or {}
-    text = str(inp.get("text", "")).strip()
-    if not text:
-        return {"error": "text is required"}
-    if len(text) > MAX_CHARS:
-        return {"error": f"text longer than {MAX_CHARS} characters"}
-    exaggeration = min(2.0, max(0.25, float(inp.get("exaggeration", 0.5))))
-    cfg_weight = min(1.0, max(0.0, float(inp.get("cfgWeight", 0.5))))
+    text = text_of(inp, "text", MAX_CHARS)
+    exaggeration = _number(inp, "exaggeration", 0.5, 0.25, 2.0)
+    cfg_weight = _number(inp, "cfgWeight", 0.5, 0.0, 1.0)
 
     t0 = time.time()
     model.conds = copy.deepcopy(DEFAULT_CONDS)
@@ -95,12 +104,39 @@ def _handle(job):
     return out
 
 
+def _audio_ext(data):
+    """Recognise the formats libsndfile decodes from their first bytes. Anything else (a playlist,
+    a container ffmpeg would open and follow) never reaches a decoder."""
+    if data[:4] == b"RIFF" and data[8:12] == b"WAVE":
+        return ".wav"
+    if data[:4] == b"fLaC":
+        return ".flac"
+    if data[:4] == b"OggS":
+        return ".ogg"
+    if data[:3] == b"ID3" or (len(data) > 1 and data[0] == 0xFF and data[1] & 0xE0 == 0xE0):
+        return ".mp3"
+    return None
+
+
 def fetch_voice(url):
     data = fetch_public(url, MAX_VOICE_BYTES, "voiceUrl")  # public https only, redirects checked too
-    ext = os.path.splitext(urllib.parse.urlparse(url).path)[1][:8] or ".wav"
-    f = tempfile.NamedTemporaryFile(suffix=ext, delete=False)
-    f.write(data)
-    f.close()
+    ext = _audio_ext(data)
+    if not ext:
+        raise InputError("voiceUrl must be a WAV, MP3, FLAC or OGG audio file")
+    with tempfile.NamedTemporaryFile(suffix=ext, delete=False) as f:
+        f.write(data)
+    try:
+        try:
+            info = soundfile.info(f.name)
+        except Exception:  # libsndfile reports a bad file in several ways
+            raise InputError("voiceUrl is not a readable audio file")
+        if info.samplerate <= 0 or info.frames <= 0:
+            raise InputError("voiceUrl is not a readable audio file")
+        if info.frames / info.samplerate > MAX_VOICE_SECONDS:
+            raise InputError(f"voiceUrl is longer than {MAX_VOICE_SECONDS} s")
+    except BaseException:
+        os.unlink(f.name)
+        raise
     return f.name
 
 

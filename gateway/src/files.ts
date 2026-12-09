@@ -112,7 +112,9 @@ export async function extractOutput(cfg: Config, jobId: string, output: unknown)
       if (k.endsWith("_base64") && typeof v === "string") {
         const data = Buffer.from(v, "base64");
         const { ext } = sniff(data);
-        const base = k.slice(0, -"_base64".length).toLowerCase().replace(/[^a-z0-9_-]/g, "") || "output";
+        // always a valid file name (NAME_RE): starts with a letter or digit, at most 50 + 5 characters
+        const base =
+          k.slice(0, -"_base64".length).toLowerCase().replace(/[^a-z0-9_-]/g, "").replace(/^[^a-z0-9]+/, "").slice(0, 50) || "output";
         await saveFile(cfg, jobId, `${base}.${ext}`, data);
       } else {
         meta[k] = v;

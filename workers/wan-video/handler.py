@@ -5,7 +5,6 @@ Output: the MP4 is uploaded to the gateway as video.mp4 (or inline as video_base
         {"width", "height", "frames", "fps", "seconds", "seed", "ms"}.
 """
 import os
-import random
 import tempfile
 import time
 
@@ -14,7 +13,7 @@ import torch
 from diffusers import AutoencoderKLWan, UniPCMultistepScheduler, WanPipeline
 from diffusers.utils import export_to_video
 
-from wcommon import deliver, safe
+from wcommon import InputError, deliver, int_of, safe, seed_of, text_of
 
 FPS = 16
 STEPS = 30
@@ -40,20 +39,16 @@ else:
 
 def _handle(job):
     inp = job.get("input") or {}
-    prompt = str(inp.get("prompt", "")).strip()
-    if not prompt:
-        raise ValueError("prompt is required")
-    if len(prompt) > 2000:
-        raise ValueError("prompt longer than 2000 characters")
-    seconds = int(inp.get("seconds", 5))
+    prompt = text_of(inp, "prompt", 2000)
+    seconds = int_of(inp, "seconds", 5)
     if not 2 <= seconds <= 5:
-        raise ValueError("seconds must be 2 to 5")
+        raise InputError("seconds must be 2 to 5")
     aspect = str(inp.get("aspect", "16:9"))
     if aspect not in SIZES:
-        raise ValueError("unsupported aspect")
+        raise InputError("unsupported aspect")
     w, h = SIZES[aspect]
     frames = FPS * seconds + 1  # the model needs 4k+1 frames
-    seed = int(inp["seed"]) if inp.get("seed") is not None else random.randint(0, 2**31 - 1)
+    seed = seed_of(inp)
 
     t0 = time.time()
     video = pipe(
@@ -66,14 +61,14 @@ def _handle(job):
         guidance_scale=5.0,
         generator=torch.Generator("cuda").manual_seed(seed),
     ).frames[0]
-    path = tempfile.mktemp(suffix=".mp4")
+    fd, path = tempfile.mkstemp(suffix=".mp4")  # created atomically, unlike mktemp's bare name
+    os.close(fd)
     try:
         export_to_video(video, path, fps=FPS)
         with open(path, "rb") as f:
             data = f.read()
     finally:
-        if os.path.exists(path):
-            os.unlink(path)
+        os.unlink(path)
     out = {"width": w, "height": h, "frames": frames, "fps": FPS, "seconds": seconds, "seed": seed,
            "ms": int((time.time() - t0) * 1000)}
     out.update(deliver(job, "video.mp4", data, "video"))

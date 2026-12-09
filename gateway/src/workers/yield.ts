@@ -14,7 +14,7 @@ export interface YieldDay {
 }
 
 /**
- * GPU Yield for `day` (a unix day): stakers share a budget of GPU credits in proportion to their
+ * Stake credit for `day` (a unix day): stakers share a budget of GPU credits in proportion to their
  * stake. The budget is a share of the previous day's paid revenue (credits bought with HYPE/USDC,
  * not yield or token credits), within a floor and a ceiling. Runs once per day; safe to rerun.
  */

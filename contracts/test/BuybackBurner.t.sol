@@ -4,6 +4,7 @@ pragma solidity ^0.8.28;
 import {Test} from "forge-std/Test.sol";
 import {BuybackBurner, PoolKey, ILaunchRouter, IBurnableLaunchToken} from "../src/BuybackBurner.sol";
 import {PriceOracle} from "../src/PriceOracle.sol";
+import {SafeCast} from "@openzeppelin/contracts/utils/math/SafeCast.sol";
 import {MockRewardToken, MockPoolHook, MockLaunchRouter} from "./mocks/MontraMocks.sol";
 
 contract BuybackBurnerTest is Test {
@@ -113,5 +114,31 @@ contract BuybackBurnerTest is Test {
         t2.setHook(address(new MockPoolHook(PoolKey(address(0x1234), address(t2), 0, 200, address(0)))));
         vm.expectRevert(BuybackBurner.NotNativePool.selector);
         new BuybackBurner(address(this), IBurnableLaunchToken(address(t2)), ILaunchRouter(address(router)), oracle, HYPE, TOKEN, treasury, keeper);
+    }
+
+    // ---------------------------------------------------------------- audit fixes
+
+    function test_rejectsZeroTreasury() public {
+        vm.expectRevert(BuybackBurner.ZeroAddress.selector);
+        new BuybackBurner(address(this), IBurnableLaunchToken(address(token)), ILaunchRouter(address(router)), oracle, HYPE, TOKEN, address(0), keeper);
+    }
+
+    function test_minOutRevertsInsteadOfTruncating() public {
+        // a token priced at 1e-18 USD: 10 HYPE "fairly" buys more than uint128 tokens
+        oracle.forcePost(TOKEN, 1);
+        oracle.post(HYPE, 40e18);
+        vm.warp(block.timestamp + 2 hours);
+        oracle.post(HYPE, 40e18);
+        uint256 expected = (uint256(10 ether) * 40e18 * 9_700) / 10_000;
+        vm.expectRevert(abi.encodeWithSelector(SafeCast.SafeCastOverflowedUintDowncast.selector, 128, expected));
+        bb.minAmountOut(10 ether); // used to wrap around to a tiny minimum
+    }
+
+    function test_disabledFeedHaltsBuys() public {
+        router.setRate(200_000e18);
+        oracle.configureFeed(TOKEN, 1 days, 5_000, false); // owner kill switch
+        vm.prank(keeper);
+        vm.expectRevert(abi.encodeWithSelector(PriceOracle.FeedDisabled.selector, TOKEN));
+        bb.buyback(1 ether, block.timestamp + 60);
     }
 }

@@ -130,7 +130,7 @@ CREATE TABLE IF NOT EXISTS token_prices (
   token_in_hype TEXT NOT NULL
 );
 
--- ---------------------------------------------------------------- v2: staking, GPU Yield, Earn
+-- ---------------------------------------------------------------- v2: staking, stake credit, Earn
 ALTER TABLE token_balances ADD COLUMN IF NOT EXISTS staked NUMERIC(78,0) NOT NULL DEFAULT 0;
 -- one row per wallet per block time (last value wins), so a stake (transfer out + stake in, same
 -- transaction) never shows as a dip in the lowest-balance window

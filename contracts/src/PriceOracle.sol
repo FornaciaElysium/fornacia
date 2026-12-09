@@ -30,10 +30,14 @@ contract PriceOracle is Ownable2Step {
     mapping(bytes32 => Feed) public feeds;
     mapping(bytes32 => Observation[CARDINALITY]) internal _obs;
     mapping(address => bool) public isReporter;
+    /// Least time between two reporter posts on one feed. Without it the per-push deviation guard
+    /// bounds nothing: a reporter could post every block and walk the price anywhere in a minute.
+    uint32 public minPostInterval;
 
     event ReporterSet(address indexed reporter, bool allowed);
     event FeedConfigured(bytes32 indexed id, uint32 maxAge, uint16 maxDeviationBps, bool enabled);
     event PricePosted(bytes32 indexed id, uint256 price, uint256 timestamp);
+    event MinPostIntervalSet(uint32 minPostInterval);
 
     error NotReporter();
     error FeedDisabled(bytes32 id);
@@ -45,7 +49,9 @@ contract PriceOracle is Ownable2Step {
     error WindowTooLong(bytes32 id);
     error BadWindow();
 
-    constructor(address owner_) Ownable(owner_) {}
+    constructor(address owner_) Ownable(owner_) {
+        _setMinPostInterval(1 minutes);
+    }
 
     // ------------------------------------------------------------------ admin
 
@@ -61,6 +67,17 @@ contract PriceOracle is Ownable2Step {
         f.maxDeviationBps = maxDeviationBps;
         f.enabled = enabled;
         emit FeedConfigured(id, maxAge, maxDeviationBps, enabled);
+    }
+
+    /// @notice Least seconds between two reporter posts on the same feed (owner posts are exempt).
+    function setMinPostInterval(uint32 interval) external onlyOwner {
+        _setMinPostInterval(interval);
+    }
+
+    function _setMinPostInterval(uint32 interval) internal {
+        require(interval <= 1 hours, "interval");
+        minPostInterval = interval;
+        emit MinPostIntervalSet(interval);
     }
 
     /// @notice Owner escape hatch: post a price without the deviation guard (e.g. after a real gap move).
@@ -96,6 +113,7 @@ contract PriceOracle is Ownable2Step {
         } else {
             Observation memory last = o[f.index];
             if (block.timestamp == last.timestamp) revert TooSoon();
+            if (guarded && block.timestamp < uint256(last.timestamp) + minPostInterval) revert TooSoon();
             if (guarded && f.maxDeviationBps != 0) {
                 uint256 prev = last.price;
                 uint256 diff = price > prev ? price - prev : prev - price;
@@ -112,9 +130,10 @@ contract PriceOracle is Ownable2Step {
 
     // ------------------------------------------------------------------ reads
 
-    /// @notice Latest price; reverts if stale.
+    /// @notice Latest price; reverts if stale or if the owner has disabled the feed (kill switch).
     function latest(bytes32 id) public view returns (uint256 price, uint256 updatedAt) {
         Feed memory f = feeds[id];
+        if (!f.enabled) revert FeedDisabled(id);
         if (f.count == 0) revert NoData(id);
         Observation memory last = _obs[id][f.index];
         uint256 age = block.timestamp - last.timestamp;

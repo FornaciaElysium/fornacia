@@ -213,6 +213,7 @@ export function Dither({ src, cell = 3, warm = false, heat = false, focusX = 0.5
 
     return () => {
       alive = false;
+      img.onload = null;
       cancelAnimationFrame(raf);
       cancelAnimationFrame(heatRaf);
       cancelAnimationFrame(fade);

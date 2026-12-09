@@ -22,6 +22,10 @@ import { tickPods, type PodCtx } from "./pods.ts";
 import { MockPods, RunPodPods } from "./providers/pods.ts";
 import { sweepX402, viemRails, x402Enabled } from "./x402.ts";
 
+// A stray rejected promise (a background RPC or provider call nobody awaited) is logged; it must
+// not take down the API and every worker loop with it.
+process.on("unhandledRejection", (e) => console.error("[unhandled rejection]", e instanceof Error ? e.message : String(e)));
+
 const cfg = loadConfig();
 if (process.env.NODE_ENV === "production" && cfg.FILE_SECRET.startsWith("dev-only")) {
   console.error("FILE_SECRET is the development default. Set a random 32+ character secret before running in production.");

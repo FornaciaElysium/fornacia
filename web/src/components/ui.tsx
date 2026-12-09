@@ -135,20 +135,21 @@ export function Plate({ children, caption, className = "" }: { children: ReactNo
 export function Odometer({ value, className = "" }: { value: string; className?: string }) {
   const [ref, inView] = useInView<HTMLSpanElement>();
   const reduce = useReducedMotion();
-  const chars = useMemo(() => value.split(""), [value]);
-  const digitsTotal = chars.filter((c) => /\d/.test(c)).length;
-  let di = 0;
+  // each digit's place from the right: the last digit settles first
+  const chars = useMemo(() => {
+    let n = value.replace(/\D/g, "").length;
+    return value.split("").map((c) => ({ c, order: /\d/.test(c) ? --n : -1 }));
+  }, [value]);
   return (
     <span ref={ref} className={`inline-flex overflow-hidden leading-none [font-variant-numeric:lining-nums_tabular-nums] ${className}`} aria-label={value}>
-      {chars.map((c, i) => {
-        if (!/\d/.test(c))
+      {chars.map(({ c, order }, i) => {
+        if (order < 0)
           return (
             <span key={i} aria-hidden>
               {c}
             </span>
           );
         const d = Number(c);
-        const order = digitsTotal - 1 - di++;
         const on = inView || reduce;
         return (
           <span key={i} aria-hidden className="relative inline-block h-[1em] w-[0.56em] overflow-hidden text-center">
@@ -203,7 +204,7 @@ export function CopyButton({ text, label = "Copy" }: { text: string; label?: str
   return (
     <button
       type="button"
-      onClick={() => navigator.clipboard?.writeText(text).then(() => setDone(true))}
+      onClick={() => navigator.clipboard?.writeText(text).then(() => setDone(true), () => {})}
       className="inline-flex h-7 items-center gap-1.5 rounded-[2px] px-2 font-mono text-[11px] uppercase tracking-[0.12em] text-marble-3 transition-colors hover:bg-white/5 hover:text-marble"
       aria-label={done ? "Copied" : label}
     >

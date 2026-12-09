@@ -2,14 +2,15 @@ import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, usd } from "../../lib/api";
 import { BRAND } from "../../lib/brand";
-import { AppShell, useMe } from "../../components/AppShell";
+import { AppShell, useMe, useSession } from "../../components/AppShell";
 import { Button, Chip, CopyButton, Label } from "../../components/ui";
 
 const field = "w-full rounded-[4px] border border-seam bg-basalt px-3.5 py-2.5 text-[15px] text-marble placeholder:text-marble-3 focus:border-marble-3 focus:outline-none";
 
 function Keys() {
   const qc = useQueryClient();
-  const keys = useQuery({ queryKey: ["keys"], queryFn: api.keys });
+  const token = useSession();
+  const keys = useQuery({ queryKey: ["keys", token], queryFn: api.keys });
   const [label, setLabel] = useState("");
   const [cap, setCap] = useState("");
   const [fresh, setFresh] = useState<string | null>(null);
@@ -33,6 +34,7 @@ function Keys() {
   };
   const revoke = async (id: number) => {
     if (!confirm("Revoke this key? Anything using it stops working at once.")) return;
+    setErr(null);
     await api.revokeKey(id).catch((e: Error) => setErr(e.message));
     qc.invalidateQueries({ queryKey: ["keys"] });
   };
@@ -67,7 +69,7 @@ function Keys() {
           </div>
         </div>
       )}
-      {err && <p className="text-[14px] text-cinnabar">{err}</p>}
+      {err && <p role="alert" className="text-[14px] text-cinnabar">{err}</p>}
       <ul className="divide-y divide-seam border-y border-seam">
         {(keys.data ?? []).map((k) => (
           <li key={k.id} className="flex flex-wrap items-center justify-between gap-3 py-3.5">

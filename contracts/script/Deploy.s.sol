@@ -34,6 +34,16 @@ contract Deploy is Script {
         address deployer; // the broadcasting key: owns everything until OWNER accepts
     }
 
+    struct Deployed {
+        PriceOracle oracle;
+        ComputeCredits credits;
+        UsageReceipts receipts;
+        HolderEarn earn;
+        FeeSplitter splitter;
+        TokenStaking staking;
+        BuybackBurner buyback;
+    }
+
     bytes32 constant HYPE_FEED = keccak256(bytes("HYPE/USD"));
     bytes32 constant TOKEN_FEED = keccak256(bytes("TOKEN/USD"));
 
@@ -48,9 +58,14 @@ contract Deploy is Script {
         c.holderBps = uint16(vm.envOr("HOLDER_BPS", uint256(5_000))); // creator fees: half to holders
         c.rootDelay = uint64(vm.envOr("EARN_ROOT_DELAY", uint256(6 hours)));
         c.cooldown = uint64(vm.envOr("STAKE_COOLDOWN", uint256(7 days)));
+        // transferOwnership(address(0)) would silently leave the deployer key as owner; a zero
+        // treasury would make every treasury payment burn HYPE; zero hot keys leave roles unset
+        require(c.token != address(0) && c.owner != address(0) && c.treasury != address(0), "zero TOKEN/OWNER/TREASURY");
+        require(c.operator != address(0) && c.reporter != address(0), "zero OPERATOR/REPORTER");
+        require(c.router != address(0), "zero MONTRA_ROUTER");
     }
 
-    function run() external {
+    function run() external returns (Deployed memory d) {
         Cfg memory c = _cfg();
         vm.startBroadcast();
         (, c.deployer,) = vm.readCallers();
@@ -73,6 +88,7 @@ contract Deploy is Script {
         earn.transferOwnership(c.owner);
         buyback.transferOwnership(c.owner);
         vm.stopBroadcast();
+        d = Deployed(oracle, credits, receipts, earn, splitter, staking, buyback);
 
         console2.log("ORACLE_ADDRESS=%s", address(oracle));
         console2.log("CREDITS_ADDRESS=%s", address(credits));

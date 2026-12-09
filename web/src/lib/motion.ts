@@ -96,6 +96,10 @@ export const toRoman = (n: number) => {
   ];
   let out = "";
   let v = Math.floor(n);
-  for (const [k, s] of map) while (v >= k) (out += s), (v -= k);
+  for (const [k, s] of map)
+    while (v >= k) {
+      out += s;
+      v -= k;
+    }
   return out || "N";
 };

@@ -199,8 +199,12 @@ describe("public API limits and utility routes", () => {
   });
 
   it("reads the client address the proxy reports", () => {
-    expect(clientIp((n) => ({ "x-real-ip": "9.9.9.9", "x-forwarded-for": "1.2.3.4" })[n])).toBe("9.9.9.9");
+    // the proxy appends the address it saw to X-Forwarded-For; a client's own X-Real-IP or earlier
+    // X-Forwarded-For entries cannot pick the rate-limit bucket
+    expect(clientIp((n) => ({ "x-real-ip": "9.9.9.9", "x-forwarded-for": "1.2.3.4" })[n])).toBe("1.2.3.4");
     expect(clientIp((n) => ({ "x-forwarded-for": "6.6.6.6, 7.7.7.7" })[n])).toBe("7.7.7.7");
+    expect(clientIp((n) => ({ "x-real-ip": "9.9.9.9" })[n])).toBe("9.9.9.9");
+    expect(clientIp((n) => ({ "x-forwarded-for": "8.8.8.8, " + "a".repeat(5000) })[n])).toHaveLength(64);
     expect(clientIp(() => undefined)).toBe("local");
   });
 

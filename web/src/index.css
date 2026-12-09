@@ -314,15 +314,6 @@ h3[data-reveal][data-in] {
     transform: rotate(360deg);
   }
 }
-@keyframes pulse-dot {
-  0%,
-  100% {
-    opacity: 1;
-  }
-  50% {
-    opacity: 0.35;
-  }
-}
 @keyframes blink {
   50% {
     opacity: 0;
@@ -393,67 +384,6 @@ h3[data-reveal][data-in] {
     clip-path: inset(-12px -12px -12px -12px);
     filter: none;
   }
-}
-.swarm-lock {
-  animation: lock-flash 520ms var(--ease-out-4);
-}
-@keyframes lock-flash {
-  0% {
-    filter: brightness(1.9) saturate(1.2);
-  }
-  100% {
-    filter: none;
-  }
-}
-@keyframes pulse-dot {
-  0%,
-  100% {
-    opacity: 1;
-  }
-  50% {
-    opacity: 0.35;
-  }
-}
-@keyframes blink {
-  50% {
-    opacity: 0;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
-    animation-duration: 0.001ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: 0.001ms !important;
-    scroll-behavior: auto !important;
-  }
-  [data-reveal],
-  h1[data-reveal],
-  h2[data-reveal],
-  h3[data-reveal] {
-    opacity: 1;
-    transform: none;
-    filter: none;
-  }
-  .inscribe {
-    clip-path: none;
-  }
-  .rule-draw {
-    transform: none;
-  }
-}
-
-/* grid columns may shrink below their content (code blocks scroll inside instead of widening the page) */
-.grid > * {
-  min-width: 0;
-}
-
-/* Fabri: elements waiting to be struck are dimmed (briefly), then lock in with a flash. */
-.swarm-pending {
-  opacity: 0.16 !important;
-  transition: opacity 240ms ease;
 }
 .swarm-lock {
   animation: lock-flash 520ms var(--ease-out-4);

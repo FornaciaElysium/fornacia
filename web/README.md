@@ -1,32 +1,30 @@
-# React + TypeScript + Vite
+# Web
 
-This template provides a minimal setup to get React working in Vite with HMR and some Oxlint rules.
+The Fornacia website and signed-in app: Vite, React 19, TypeScript, Tailwind v4, react-router, TanStack Query. Wallet sign-in uses wagmi and RainbowKit with Sign-In with Ethereum, mounted only under `/app` so the public pages never load wallet code.
 
-Currently, two official plugins are available:
+## Commands
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
-
-## React Compiler
-
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
-
-## Expanding the Oxlint configuration
-
-If you are developing a production application, we recommend enabling type-aware lint rules by installing `tsrs` and editing `.oxlintrc.json`:
-
-```json
-{
-  "$schema": "./node_modules/oxlint/configuration_schema.json",
-  "plugins": ["react", "typescript", "oxc"],
-  "options": {
-    "typeAware": true
-  },
-  "rules": {
-    "react/rules-of-hooks": "error",
-    "react/only-export-components": ["warn", { "allowConstantExport": true }]
-  }
-}
+```sh
+npm install
+npm run dev        # dev server; set VITE_API_URL=/api to go through the local proxy
+npm run build      # typecheck, build, then prerender the public pages (needs Edge or Chrome installed)
+npm run lint
 ```
 
-See the [Oxlint rules documentation](https://oxc.rs/docs/guide/usage/linter/rules) for the full list of rules and categories.
+`npm run build` runs [`scripts/prerender.mjs`](scripts/prerender.mjs) after Vite: it opens every public route in a headless browser, saves the HTML to `dist/_p/`, and writes `sitemap.xml` and the share image `og.png`. Set `PRERENDER_BROWSER=chrome` to use Chrome instead of Edge.
+
+## Settings (build time)
+
+| Variable | Use |
+|---|---|
+| `VITE_API_URL` | API base URL (default `https://api.fornacia.com`) |
+| `VITE_WALLETCONNECT_PROJECT_ID` | Reown/WalletConnect project id, public by design (see `.env.production`) |
+| `VITE_LEDGER_PUBLIC` | `1` shows the public usage counters; off until launch |
+
+## Layout
+
+- `src/pages/` public pages; `src/pages/app/` the signed-in forge (jobs, outputs, account and API keys)
+- `src/components/Swarm.tsx` the cursor animation that builds the page's wording
+- `src/lib/seo.ts` titles and descriptions per route (also read by the prerender step and the sitemap)
+- `nginx.conf`, `nginx-headers.conf` serving rules and security headers (strict CSP) for the Docker image
+- Contract source shown at `/contracts` is read from `../contracts/src` at build time

@@ -56,14 +56,21 @@ function rateLimiter() {
 
 /**
  * Client IP for per-IP limits. Behind our proxy (the only way in: the port is bound to localhost)
- * X-Real-IP is set by the proxy itself; X-Forwarded-For's last hop is the proxy's view.
+ * the last X-Forwarded-For hop is the address the proxy itself saw: the proxy appends it, so a
+ * client cannot choose it. X-Real-IP comes second: a proxy that trusts its clients' forwarded
+ * headers (Traefik with forwardedHeaders.insecure, or trusted IPs) passes a client's own X-Real-IP
+ * through, which would let anyone pick a fresh rate-limit bucket per request.
  */
 export function clientIp(h: (name: string) => string | undefined): string {
-  const real = h("x-real-ip")?.trim();
-  if (real) return real;
-  const xff = h("x-forwarded-for");
-  if (xff) return xff.split(",").pop()!.trim();
-  return "local";
+  const last = h("x-forwarded-for")?.split(",").pop()?.trim();
+  const ip = last || h("x-real-ip")?.trim();
+  return ip ? ip.slice(0, 64) : "local";
+}
+
+/** A JSON object body, or {} for anything else (no body, bad JSON, null, an array, a string). */
+async function jsonObject(c: Context): Promise<Record<string, unknown>> {
+  const b: unknown = await c.req.json().catch(() => null);
+  return b && typeof b === "object" && !Array.isArray(b) ? (b as Record<string, unknown>) : {};
 }
 
 function ipLimiter(limit: number) {
@@ -181,8 +188,11 @@ export function buildApp(ctx: Ctx, verify: SignatureVerifier, opts: { mcpWaitMs?
   );
 
   app.post("/v1/auth/verify", async (c) => {
-    const body = (await c.req.json().catch(() => ({}))) as { message?: string; signature?: string };
-    if (!body.message || !body.signature) throw new AuthError("message and signature required");
+    const body = await jsonObject(c);
+    if (typeof body.message !== "string" || typeof body.signature !== "string" || !body.message || !body.signature) {
+      throw new AuthError("message and signature required");
+    }
+    if (!/^0x[0-9a-fA-F]{2,}$/.test(body.signature)) throw new AuthError("bad signature");
     const { token, user } = await signIn(db, cfg, verify, body.message, body.signature as Hex);
     return c.json({ token, wallet: user.wallet });
   });
@@ -239,7 +249,7 @@ export function buildApp(ctx: Ctx, verify: SignatureVerifier, opts: { mcpWaitMs?
     return c.json({ gpus: await capacity(ctx as PodCtx), images: Object.keys(POD_IMAGES) });
   });
 
-  /** GPU Yield: today's budget and what a million staked tokens receive per day. */
+  /** Stake credit: today's budget and what a million staked tokens receive per day. */
   app.get("/v1/yield", async (c) => {
     const y = await latestYield(db);
     return c.json({
@@ -304,7 +314,7 @@ export function buildApp(ctx: Ctx, verify: SignatureVerifier, opts: { mcpWaitMs?
 
   authed.post("/keys", async (c) => {
     sessionOnly(c);
-    const body = (await c.req.json().catch(() => ({}))) as { label?: string; dailyCapUsd?: number };
+    const body = (await jsonObject(c)) as { label?: unknown; dailyCapUsd?: unknown };
     const d = body.dailyCapUsd;
     if (d != null && !(typeof d === "number" && Number.isFinite(d) && d >= 0 && d <= 1_000_000)) throw new JobError(400, "dailyCapUsd must be a number from 0 to 1000000");
     const cap = typeof d === "number" ? BigInt(Math.round(d * 1e6)) : null;
@@ -331,10 +341,9 @@ export function buildApp(ctx: Ctx, verify: SignatureVerifier, opts: { mcpWaitMs?
 
   authed.delete("/keys/:id", async (c) => {
     sessionOnly(c);
-    await db.query(`UPDATE api_keys SET revoked_at = now() WHERE id = $1 AND user_id = $2 AND revoked_at IS NULL`, [
-      Number(c.req.param("id")),
-      c.get("who").user.id,
-    ]);
+    const id = Number(c.req.param("id"));
+    if (!Number.isSafeInteger(id) || id <= 0) throw new JobError(400, "bad key id");
+    await db.query(`UPDATE api_keys SET revoked_at = now() WHERE id = $1 AND user_id = $2 AND revoked_at IS NULL`, [id, c.get("who").user.id]);
     return c.body(null, 204);
   });
 
@@ -366,8 +375,7 @@ export function buildApp(ctx: Ctx, verify: SignatureVerifier, opts: { mcpWaitMs?
 
   authed.post("/pods", async (c) => {
     const pc = podsOn();
-    const body = (await c.req.json().catch(() => ({}))) as Record<string, unknown>;
-    return c.json(await startPod(pc, c.get("who"), body), 201);
+    return c.json(await startPod(pc, c.get("who"), await jsonObject(c)), 201);
   });
 
   authed.get("/pods", async (c) => {

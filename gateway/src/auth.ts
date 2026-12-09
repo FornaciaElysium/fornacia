@@ -40,6 +40,7 @@ export async function signIn(
   if (!(await verify({ address: fields.address, message, signature }))) throw new AuthError("bad signature");
 
   const user = await ensureUser(db, fields.address);
+  await db.query(`DELETE FROM sessions WHERE user_id = $1 AND expires_at < now()`, [user.id]); // expired ones are dead weight
   const token = randomBytes(32).toString("base64url");
   await db.query(
     `INSERT INTO sessions (token_hash, user_id, expires_at) VALUES ($1, $2, now() + make_interval(secs => $3))`,

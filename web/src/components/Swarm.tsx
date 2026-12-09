@@ -255,6 +255,17 @@ export function Swarm() {
     [build, move, pick, say],
   );
 
+  // keyboard focus (Tab, find-in-page) lands on wording at once: never on something still hidden
+  useEffect(() => {
+    if (!enabled) return;
+    const on = (e: FocusEvent) => {
+      const el = e.target instanceof Element ? e.target.closest("[data-swarm]:not([data-swarm-done])") : null;
+      if (el instanceof HTMLElement) reveal(el);
+    };
+    document.addEventListener("focusin", on);
+    return () => document.removeEventListener("focusin", on);
+  }, [enabled, reveal]);
+
   // hide before paint on every page, then tag, queue and build
   useLayoutEffect(() => {
     if (!enabled) return;

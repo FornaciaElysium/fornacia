@@ -11,7 +11,7 @@ import { privateKeyToAccount } from "viem/accounts";
 import { writeFile } from "node:fs/promises";
 import * as readline from "node:readline";
 
-const API = process.env.GPU_API ?? "https://gpu-api.2-24-205-219.sslip.io";
+const API = process.env.GPU_API ?? "https://api.fornacia.com";
 const NETS = {
   hyperevm: { network: "eip155:999", rpc: "https://rpc.hyperliquid.xyz/evm", name: "HyperEVM" },
   elysium: { network: "eip155:99901", rpc: "https://rpc.elysium.kinetiq.xyz", name: "Elysium" },

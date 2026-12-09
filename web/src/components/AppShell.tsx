@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { Link, NavLink } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAccount, useDisconnect } from "wagmi";
@@ -20,6 +20,9 @@ const OPEN_IN = [
   { name: "Trust", href: `https://link.trustwallet.com/open_url?coin_id=60&url=${encodeURIComponent(APP_URL)}` },
   { name: "OKX", href: `https://www.okx.com/download?deeplink=${encodeURIComponent(`okx://wallet/dapp/url?dappUrl=${encodeURIComponent(APP_URL)}`)}` },
 ];
+
+/** Queries that hold one account's data: dropped on sign-out so the next wallet never sees them. */
+const PRIVATE = new Set(["me", "jobs", "job", "keys"]);
 
 export function useMe() {
   const token = useSession();
@@ -54,15 +57,10 @@ function Gate() {
   const { address, isConnected, isConnecting, isReconnecting, connector } = useAccount();
   const { openConnectModal, connectModalOpen } = useConnectModal();
   const { disconnect } = useDisconnect();
-  const [phone, setPhone] = useState(false);
-  const [err, setErr] = useState<string | null>(null);
+  const [phone] = useState(() => window.matchMedia("(pointer: coarse)").matches); // /app is never prerendered
+  // the modal shows its own retry; once it closes (a re-render), keep the gateway's reason on the page
+  const err = connectModalOpen ? null : lastAuthError;
   const injectedReady = typeof window !== "undefined" && Boolean((window as unknown as { ethereum?: unknown }).ethereum);
-
-  useEffect(() => setPhone(window.matchMedia("(pointer: coarse)").matches), []);
-  // the modal shows its own retry; once it closes, keep the gateway's reason on the page
-  useEffect(() => {
-    if (!connectModalOpen) setErr(lastAuthError);
-  }, [connectModalOpen]);
 
   const waiting = isConnecting || isReconnecting || connectModalOpen;
   const showOpenIn = !injectedReady && !hasWalletConnect;
@@ -203,16 +201,14 @@ export function AppShell({ children }: { children: ReactNode }) {
   const me = useMe();
   const { disconnect } = useDisconnect();
   const qc = useQueryClient();
-  useEffect(() => {
-    if (me.error instanceof ApiError && me.error.status === 401) signOut(); // session expired on the gateway
-  }, [me.error]);
+  // A 401 from the gateway (expired session) already cleared the token in lib/api.
 
   if (!token) return <div className="pt-16"><Gate /></div>;
 
   const out = () => {
     signOut();
     disconnect();
-    qc.removeQueries({ queryKey: ["me"] });
+    qc.removeQueries({ predicate: (q) => PRIVATE.has(String(q.queryKey[0])) });
   };
 
   return (

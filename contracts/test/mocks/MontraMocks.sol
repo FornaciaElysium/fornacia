@@ -88,3 +88,39 @@ contract MockLaunchRouter {
         token.mint(s.recipient, out);
     }
 }
+
+/// A token whose rewards would be paid in the token itself (TokenStaking must refuse it).
+contract MockSelfRewardToken is ERC20 {
+    constructor() ERC20("Self", "SLF") {}
+
+    function rewardAsset() external view returns (address) {
+        return address(this);
+    }
+}
+
+/// Pays native holder rewards like MockRewardToken but its claimRewards returns no data, which a
+/// high-level `try token.claimRewards()` cannot decode.
+contract MockNoReturnRewardToken is ERC20 {
+    mapping(address => uint256) public earned;
+
+    constructor() ERC20("NoRet", "NRT") {
+        _mint(msg.sender, 1_000_000_000 ether);
+    }
+
+    function rewardAsset() external pure returns (address) {
+        return address(0);
+    }
+
+    function accrue(address holder) external payable {
+        earned[holder] += msg.value;
+    }
+
+    function claimRewards() external {
+        uint256 amount = earned[msg.sender];
+        earned[msg.sender] = 0;
+        if (amount > 0) {
+            (bool ok,) = msg.sender.call{value: amount}("");
+            require(ok, "pay");
+        }
+    }
+}

@@ -1,11 +1,14 @@
 import { StandardMerkleTree } from "@openzeppelin/merkle-tree";
-import { keccak256, toHex, type Address, type Hex } from "viem";
+import { keccak256, parseAbiItem, toHex, type Address, type Hex } from "viem";
 import type { Config } from "../config.ts";
 import type { Db } from "../db.ts";
 import { receiptsAbi, type clients } from "../chain.ts";
 
 /** Leaf layout, matching UsageReceipts.sol: abi.encode(jobId, account, model, units, costMicroUsd, finishedAt). */
 export const LEAF_TYPES = ["bytes32", "address", "bytes32", "uint256", "uint256", "uint64"];
+
+const sealedEvent = parseAbiItem("event Sealed(uint256 indexed hour, bytes32 root, uint32 count)");
+const ZERO_ROOT = "0x" + "0".repeat(64);
 
 export async function buildHourTree(db: Db, hour: number) {
   const { rows } = await db.query(
@@ -38,13 +41,28 @@ export async function sealHours(db: Db, cfg: Config, c: ReturnType<typeof client
     if (tree) {
       let txHash: Hex | null = null;
       if (c?.operator && cfg.RECEIPTS_ADDRESS) {
-        txHash = await c.operator.writeContract({
-          address: cfg.RECEIPTS_ADDRESS as Address,
-          abi: receiptsAbi,
-          functionName: "seal",
-          args: [BigInt(hour), tree.root as Hex, tree.length],
-        });
-        await c.pub.waitForTransactionReceipt({ hash: txHash });
+        const address = cfg.RECEIPTS_ADDRESS as Address;
+        // A seal sent by an earlier run that stopped before storing its row (a crash, or a receipt
+        // wait that timed out) cannot be sent again: the contract reverts AlreadySealed, and this
+        // loop would retry that hour forever. Adopt it when it is our root.
+        const [onchainRoot] = await c.pub.readContract({ address, abi: receiptsAbi, functionName: "seals", args: [BigInt(hour)] });
+        if (onchainRoot.toLowerCase() !== ZERO_ROOT) {
+          if (onchainRoot.toLowerCase() !== tree.root.toLowerCase()) {
+            console.error(`[receipts] hour ${hour} is sealed onchain with another root (${onchainRoot}); not storing ours`);
+            await db.query(`INSERT INTO kv (k, v) VALUES ('receipts.hour', $1) ON CONFLICT (k) DO UPDATE SET v = $1`, [String(hour)]);
+            continue;
+          }
+          txHash = await sealTx(c, address, hour);
+        } else {
+          txHash = await c.operator.writeContract({
+            address,
+            abi: receiptsAbi,
+            functionName: "seal",
+            args: [BigInt(hour), tree.root as Hex, tree.length],
+          });
+          const rc = await c.pub.waitForTransactionReceipt({ hash: txHash });
+          if (rc.status !== "success") throw new Error(`seal of hour ${hour} reverted (${txHash})`);
+        }
       }
       await db.query(
         `INSERT INTO receipts (hour, root, count, tree, tx_hash) VALUES ($1,$2,$3,$4,$5) ON CONFLICT (hour) DO NOTHING`,
@@ -55,6 +73,17 @@ export async function sealHours(db: Db, cfg: Config, c: ReturnType<typeof client
     await db.query(`INSERT INTO kv (k, v) VALUES ('receipts.hour', $1) ON CONFLICT (k) DO UPDATE SET v = $1`, [String(hour)]);
   }
   return sealed;
+}
+
+/** The transaction that sealed `hour`, from recent logs (null if the node cannot search that far). */
+async function sealTx(c: ReturnType<typeof clients>, address: Address, hour: number): Promise<Hex | null> {
+  try {
+    const head = await c.pub.getBlockNumber();
+    const logs = await c.pub.getLogs({ address, event: sealedEvent, args: { hour: BigInt(hour) }, fromBlock: head > 10_000n ? head - 10_000n : 0n });
+    return logs[0]?.transactionHash ?? null;
+  } catch {
+    return null;
+  }
 }
 
 /** Proof for one of `userId`'s jobs (the leaf holds the wallet, so nobody else may read it). */
