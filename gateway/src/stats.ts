@@ -20,7 +20,8 @@ export async function publicStats(db: Db, cfg: Config) {
   const [jobs, byModel, pods, burns, lastBurn, receipts, lastReceipt, earn, users] = await Promise.all([
     one(`SELECT COUNT(*) AS n,
                 COUNT(*) FILTER (WHERE paid_with = 'free') AS free,
-                COALESCE(SUM(cost_micro) FILTER (WHERE paid_with = 'credits'), 0) AS paid,
+                -- what people paid for: stake credit and contest prize credit are not payments
+                COALESCE(SUM(cost_micro - yield_micro - promo_micro) FILTER (WHERE paid_with = 'credits'), 0) AS paid,
                 COUNT(*) FILTER (WHERE finished_at > now() - interval '24 hours') AS day
            FROM jobs WHERE status = 'done'`),
     db.query(`SELECT model, COUNT(*) AS n FROM jobs WHERE status = 'done' GROUP BY model ORDER BY n DESC`),

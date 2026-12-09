@@ -230,5 +230,37 @@ describe("receipt sealing", () => {
     expect(await sealHours(db, cfg, fresh.c, (hour + 1) * 3600 + 5)).toEqual([hour]);
     expect(fresh.sent).toEqual([BigInt(hour)]);
   });
+
+  it("puts hours stored before the contract was configured onchain once it is", async () => {
+    const { ctx, db, cfg, who, user } = await env();
+    await credit(db, user.id, "deposit", "d", 1_000_000n);
+    await createJob(ctx, who, "z-image-turbo", { prompt: "x" }, false);
+    const hour = Math.floor(Date.now() / 3_600_000);
+    await db.query(`INSERT INTO kv (k, v) VALUES ('receipts.hour', $1)`, [String(hour - 1)]);
+    // no contract yet: the hour is stored offchain and the cursor moves on
+    expect(await sealHours(db, cfg, null, (hour + 1) * 3600 + 5)).toEqual([hour]);
+    const stored = (await db.query(`SELECT root, count, tx_hash FROM receipts WHERE hour = $1`, [hour])).rows[0]!;
+    expect(stored.tx_hash).toBeNull();
+
+    // the contract is configured: the next run seals the stored root, once
+    const live = { ...cfg, RECEIPTS_ADDRESS: "0x000000000000000000000000000000000000beef" };
+    const sentArgs: unknown[][] = [];
+    const fresh = chain(() => "0x" + "0".repeat(64));
+    const c = fresh.c as unknown as { operator: { writeContract: (a: { args: unknown[] }) => Promise<string> } };
+    const write = c.operator.writeContract;
+    c.operator.writeContract = async (a) => (sentArgs.push(a.args), write(a));
+    expect(await sealHours(db, live, fresh.c, (hour + 2) * 3600 + 5)).toEqual([]);
+    expect(sentArgs).toEqual([[BigInt(hour), stored.root, Number(stored.count)]]);
+    expect((await db.query(`SELECT tx_hash FROM receipts WHERE hour = $1`, [hour])).rows[0]!.tx_hash).toBe("0x" + "ab".repeat(32));
+    expect(await sealHours(db, live, fresh.c, (hour + 2) * 3600 + 5)).toEqual([]);
+    expect(sentArgs).toHaveLength(1);
+
+    // an hour some other run already sealed with our root is adopted, not sent again
+    await db.query(`UPDATE receipts SET tx_hash = NULL WHERE hour = $1`, [hour]);
+    const adopted = chain(() => String(stored.root));
+    await sealHours(db, live, adopted.c, (hour + 2) * 3600 + 5);
+    expect(adopted.sent).toHaveLength(0);
+    expect((await db.query(`SELECT tx_hash FROM receipts WHERE hour = $1`, [hour])).rows[0]!.tx_hash).toBe("0x" + "cd".repeat(32));
+  });
 });
 

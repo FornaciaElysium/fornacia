@@ -462,6 +462,8 @@ describe("bonus credit", () => {
     const today = Math.floor(Date.now() / 86_400_000);
     const y = await distributeYield(env.db, { ...env.cfg, YIELD_MIN_DAILY_USD: 0 }, today + 1);
     expect(y?.revenueMicro ?? 0n).toBe(0n);
+    const st = await env.call("GET", "/v1/stats");
+    expect(st.body.outputs.paidUsd).toBe("0.00"); // nor in the public ledger's paid total
     expect((await env.call("GET", "/v1/me", undefined, s.token)).body.bonusUsd).toBe((1 - Number(row.cost_micro) / 1e6).toFixed(6));
   });
 });

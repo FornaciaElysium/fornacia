@@ -30,8 +30,43 @@ export async function buildHourTree(db: Db, hour: number) {
   return StandardMerkleTree.of(values, LEAF_TYPES);
 }
 
+/**
+ * Hours whose root was stored while no receipts contract or operator was configured (before the
+ * contracts were deployed, or during a misconfiguration) are put onchain once one is. The stored
+ * root is the one proofs are served from, so that is the root sealed. At most `limit` per run.
+ */
+export async function catchUpSeals(db: Db, cfg: Config, c: ReturnType<typeof clients> | null, limit = 24): Promise<number[]> {
+  if (!c?.operator || !cfg.RECEIPTS_ADDRESS) return [];
+  const address = cfg.RECEIPTS_ADDRESS as Address;
+  const { rows } = await db.query(`SELECT hour, root, count FROM receipts WHERE tx_hash IS NULL ORDER BY hour LIMIT $1`, [limit]);
+  const done: number[] = [];
+  for (const r of rows) {
+    const hour = Number(r.hour);
+    const root = String(r.root);
+    const [onchainRoot] = await c.pub.readContract({ address, abi: receiptsAbi, functionName: "seals", args: [BigInt(hour)] });
+    let txHash: Hex | null;
+    if (onchainRoot.toLowerCase() !== ZERO_ROOT) {
+      if (onchainRoot.toLowerCase() !== root.toLowerCase()) {
+        console.error(`[receipts] hour ${hour} is sealed onchain with another root (${onchainRoot}); ours stays offchain`);
+        continue;
+      }
+      txHash = await sealTx(c, address, hour);
+      if (!txHash) continue; // sealed, but the transaction is out of the node's log range; try again later
+    } else {
+      txHash = await c.operator.writeContract({ address, abi: receiptsAbi, functionName: "seal", args: [BigInt(hour), root as Hex, Number(r.count)] });
+      const rc = await c.pub.waitForTransactionReceipt({ hash: txHash });
+      if (rc.status !== "success") throw new Error(`late seal of hour ${hour} reverted (${txHash})`);
+    }
+    await db.query(`UPDATE receipts SET tx_hash = $2 WHERE hour = $1 AND tx_hash IS NULL`, [hour, txHash]);
+    done.push(hour);
+  }
+  if (done.length) console.log(`[receipts] sealed ${done.length} earlier hour(s) onchain: ${done.join(", ")}`);
+  return done;
+}
+
 /** Seal every finished hour since the cursor. Hours with no jobs are skipped. */
 export async function sealHours(db: Db, cfg: Config, c: ReturnType<typeof clients> | null, nowSec = Math.floor(Date.now() / 1000)): Promise<number[]> {
+  await catchUpSeals(db, cfg, c);
   const current = Math.floor(nowSec / 3600);
   const cur = await db.query(`SELECT v FROM kv WHERE k = 'receipts.hour'`);
   let hour = cur.rows[0] ? Number(cur.rows[0].v) + 1 : current - 1;
