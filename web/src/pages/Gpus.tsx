@@ -36,7 +36,7 @@ export default function Gpus() {
               Rent a GPU
             </Button>
           ) : (
-            <Chip tone="soon">GPU rental opens at the token launch</Chip>
+            <Chip tone="soon">Checking machines…</Chip>
           )}
           <Button to="/pricing" kind="secondary">
             See all prices
@@ -92,7 +92,7 @@ export default function Gpus() {
           <div className="flex flex-col gap-6 lg:col-span-7">
             <Code
               file="rent.sh"
-              lang="api · when rental is open"
+              lang="api"
               code={`# what can start right now, with hours left in each budget
 curl -s $API/v1/capacity
 

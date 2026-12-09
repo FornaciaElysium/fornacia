@@ -183,7 +183,7 @@ function Footer() {
         <div className="flex flex-col gap-6">
           <Wordmark />
           <p className="max-w-[38ch] text-[14.5px] leading-relaxed text-marble-3">
-            The forge for onchain compute. Open AI models paid per output in USDC today, with GPU rental and ${BRAND.ticker} to follow. Settled on Elysium.
+            The forge for onchain compute. Open AI models paid per output, whole GPUs by the minute, and ${BRAND.ticker} as the fuel. Settled on Elysium.
           </p>
           <div className="flex flex-wrap gap-2">
             <span className="inline-flex h-7 items-center gap-2 rounded-[2px] border border-seam px-2.5 font-mono text-[11px] uppercase tracking-[0.12em] text-marble-3">

@@ -19,4 +19,12 @@ export const FORN = {
   explorer: "https://elysium.kinetiq.xyz/token/0xd50e0fA0fBb08545a929f6F967Fb292a04860dbB",
 } as const;
 
-export const HYPEREVM ={ id: 999, name: "HyperEVM", rpc: "https://rpc.hyperliquid.xyz/evm" } as const;
+/** Protocol contracts on Elysium, owned by the treasury Safe. */
+export const CONTRACTS = {
+  credits: "0x6642f1E6Ee6A92F2db703309a8F4ee5D3F46D4e2",
+  staking: "0xdACD96aF78AcbC10F3a061b9aD808F58cD3f4Af7",
+  holderEarn: "0xbf7b0E10e153D259E85E6FDaBFe52A179a3aD7fc",
+  usdc: "0xb47c4C8F73F009CC0C0d3f92B388d13E293F0B65",
+} as const;
+
+export const HYPEREVM = { id: 999, name: "HyperEVM", rpc: "https://rpc.hyperliquid.xyz/evm" } as const;

@@ -197,7 +197,7 @@ function Workbench() {
       setJobId(j.id);
     } catch (e) {
       const ae = e as ApiError;
-      setErr(ae.status === 402 ? "Not enough credit. Deposits open with the token launch; until then you can pay per request with x402 from the API." : ae.message);
+      setErr(ae.status === 402 ? "Not enough credit. Top up under Account with $FORN (+25%), USDC or HYPE, or pay per request with x402 from the API." : ae.message);
     } finally {
       setSending(false);
     }

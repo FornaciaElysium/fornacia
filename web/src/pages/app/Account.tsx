@@ -4,6 +4,7 @@ import { api, session, usd } from "../../lib/api";
 import { BRAND } from "../../lib/brand";
 import { AppShell, useMe, useSession } from "../../components/AppShell";
 import { Button, Chip, CopyButton, Label } from "../../components/ui";
+import { DepositCard, EarnCard, GpuCard, StakeCard } from "./Utility";
 
 const field = "w-full rounded-[4px] border border-seam bg-basalt px-3.5 py-2.5 text-[15px] text-marble placeholder:text-marble-3 focus:border-marble-3 focus:outline-none";
 
@@ -134,25 +135,10 @@ function Overview() {
             </p>
           )}
         </section>
-        <section className="card flex flex-col gap-5 p-6 sm:p-7">
-          <Label>Deposit</Label>
-          {m?.deposit.contract ? (
-            <>
-              <p className="text-[14.5px] text-marble-2">Send HYPE, USDC or ${BRAND.ticker} to the credits contract on Elysium with your account id. Credit lands after confirmation.</p>
-              <code className="break-all font-mono text-[12.5px] text-verdigris">{m.deposit.contract}</code>
-            </>
-          ) : (
-            <>
-              <Chip tone="soon" className="self-start">
-                Opens at launch
-              </Chip>
-              <p className="text-[14.5px] leading-relaxed text-marble-2">Deposits open with the ${BRAND.ticker} launch on Montra. Until then you can pay per request in USDC with x402 from the API, on HyperEVM or Elysium.</p>
-              <Button to="/developers#x402" kind="secondary" className="self-start">
-                Pay with x402
-              </Button>
-            </>
-          )}
-        </section>
+        <DepositCard m={m} />
+        <StakeCard m={m} />
+        <EarnCard m={m} />
+        <GpuCard />
         <Keys />
         <section className="card flex flex-col gap-4 p-6 sm:p-7">
           <Label>Wallet</Label>

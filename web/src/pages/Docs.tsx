@@ -252,7 +252,7 @@ const ENDPOINTS: [string, string, string, string][] = [
   ["GET", "/v1/jobs", "Your recent jobs (?limit=, at most 50 by default)", "session / key"],
   ["GET", "/v1/jobs/:id", "One job: status, cost, output and signed file links", "session / key"],
   ["GET", "/v1/receipts/job/:id", "Merkle proof of your job against the sealed hourly root", "session / key"],
-  ["POST", "/v1/pods", "{ gpu, sshPublicKey, image?, diskGb? } → rent a GPU (when open)", "session / key"],
+  ["POST", "/v1/pods", "{ gpu, sshPublicKey, image?, diskGb? } → rent a GPU", "session / key"],
   ["GET", "/v1/pods", "Your GPUs", "session / key"],
   ["GET", "/v1/pods/:id", "SSH command, Jupyter URL, minutes of credit left", "session / key"],
   ["DELETE", "/v1/pods/:id", "Stop a GPU; billing stops with it", "session / key"],
@@ -282,7 +282,7 @@ const MCP_TOOLS: [string, string][] = [
   ["get_job", "Status and file links of a job"],
   ["list_jobs", "Recent jobs"],
   ["get_receipt", "Onchain receipt proof of a job"],
-  ["list_gpus", "Rentable GPUs and prices (when rental is open)"],
+  ["list_gpus", "Rentable GPUs and prices"],
   ["rent_gpu", "Start a GPU (always ask the user first)"],
   ["get_gpu", "SSH and Jupyter details, credit left"],
   ["stop_gpu", "Stop a GPU and its billing"],
@@ -379,10 +379,10 @@ export default function Docs() {
                 ["Image, video, 3D and speech models", "Live"],
                 ["x402 payments in USDC on HyperEVM and Elysium", "Live"],
                 ["Wallet sign-in, API keys, MCP, skill.md", "Live"],
-                [`Deposits of HYPE, USDC and $${T} into the credits contract`, `At the $${T} launch`],
-                ["Hourly onchain receipts and burns", `At the $${T} launch`],
-                ["GPU rental by the second", "Later; the API is ready"],
-                ["Staking, holder payouts, buybacks", "After an external audit"],
+                [`Deposits of HYPE, USDC and $${T} into the credits contract`, "Live"],
+                ["Hourly onchain receipts and burns", "Live"],
+                ["GPU rental by the minute", "Live"],
+                ["Staking, holder payouts, buybacks", "Live, not yet audited"],
               ]}
             />
           </Doc>
@@ -670,7 +670,7 @@ export default function Docs() {
 
           <Doc id="gpus" title="GPU rental">
             <Note tone="warn">
-              GPU rental is {gpus.data?.open ? <b className="text-marble">open</b> : <b className="text-marble">not open yet</b>}. The API below is built and tested; it switches on once provider budgets are in place.
+              GPU rental is {gpus.data?.open ? <b className="text-marble">open</b> : <b className="text-marble">paused</b>}. Rent from the Account page in the app, or with the API and MCP tools below. A card shows as unavailable when the provider has no free machine of that type.
             </Note>
             <P>
               Rent a whole GPU with SSH and Jupyter, billed every minute by the second from your credit, and stopped automatically before your credit runs out. Each tier can rent certain classes.

@@ -168,7 +168,45 @@ export const api = {
   revokeKey: (id: number) => call<Record<string, never>>("DELETE", `/v1/keys/${id}`, undefined, true),
   logout: () => call<Record<string, never>>("POST", "/v1/auth/logout", undefined, true),
   logoutAll: () => call<{ ended: number }>("POST", "/v1/auth/logout-all", undefined, true),
+  earn: (wallet: string) => call<EarnStatus>("GET", `/v1/earn/${encodeURIComponent(wallet)}`),
+  capacity: () => call<{ gpus: GpuCapacity[]; images: string[] }>("GET", "/v1/capacity"),
+  pods: () => call<{ pods: Pod[] }>("GET", "/v1/pods", undefined, true).then((r) => r.pods),
+  startPod: (gpu: string, sshPublicKey: string, diskGb: number) => call<Pod>("POST", "/v1/pods", { gpu, sshPublicKey, diskGb, image: "pytorch" }, true),
+  stopPod: (id: string) => call<Pod>("DELETE", `/v1/pods/${encodeURIComponent(id)}`, undefined, true),
 };
+
+export interface GpuCapacity {
+  id: string;
+  title: string;
+  vramGb: number;
+  class: string;
+  priceUsdHr: string;
+  available: boolean;
+  hoursLeft: number;
+}
+export interface Pod {
+  id: string;
+  gpu: string;
+  title: string;
+  status: string; // starting | running | stopping | terminated | failed
+  priceUsdHr: string;
+  billedUsd: string;
+  minutesLeft: number | null;
+  ssh: string | null;
+  jupyter: { url: string; password: string | null } | null;
+  endReason: string | null;
+  createdAt: string;
+  endedAt: string | null;
+}
+
+export interface EarnStatus {
+  contract: string;
+  epoch: number;
+  cumulativeWei: string;
+  claimedWei: string;
+  claimableWei: string;
+  proof: string[];
+}
 
 /** "$0.012" for small amounts, "$1,234.50" for large ones. */
 export function usd(v: string | number | null | undefined, digits?: number) {

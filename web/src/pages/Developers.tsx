@@ -37,7 +37,7 @@ const ENDPOINTS: [string, string, string, string][] = [
   ["GET", "/v1/jobs", "Your recent jobs", "key"],
   ["GET", "/v1/me", "Balance, tier and perks", "key"],
   ["GET", "/v1/gpus", "GPU classes and hourly prices", "public"],
-  ["POST", "/v1/pods", "Rent a GPU (when rental is open)", "key"],
+  ["POST", "/v1/pods", "Rent a GPU", "key"],
   ["GET", "/v1/tiers", "Holder tiers and what each unlocks", "public"],
   ["GET", "/v1/stats", "The public ledger", "public"],
   ["POST", "/x402/generate", "Pay per request in USDC, no key", "x402"],

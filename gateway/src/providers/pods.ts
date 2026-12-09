@@ -40,6 +40,7 @@ export interface PodProvider {
 }
 
 const REST = "https://api.runpod.io";
+const GRAPHQL = "https://api.runpod.io/graphql";
 
 interface RunPodPod {
   id: string;
@@ -109,7 +110,8 @@ export class RunPodPods implements PodProvider {
           disk: spec.diskGb,
           ports: spec.ports,
           env: spec.env,
-          gpu: { id: gpuId, count: 1, allowedCudaVersions: ["12.8", "12.9", "13.0"] },
+          // A floor, not a list: allowedCudaVersions matches exactly and would skip hosts on newer drivers.
+          gpu: { id: gpuId, count: 1, minCudaVersion: "12.8" },
         });
         return RunPodPods.toInfo({ ...p, gpu: p.gpu ?? { id: gpuId } });
       } catch (e) {
@@ -125,6 +127,7 @@ export class RunPodPods implements PodProvider {
         // otherwise it was a stock problem for this type: try the next
       }
     }
+    this.priceCache = null; // stock changed under us: the next capacity check reads it fresh
     throw new NoCapacity(`no capacity: ${String((last as Error)?.message ?? last).slice(0, 200)}`);
   }
 
@@ -151,15 +154,30 @@ export class RunPodPods implements PodProvider {
     }
   }
 
+  /**
+   * Secure-cloud price of each GPU type that has machines free right now. The REST catalogue lists
+   * a price even when nothing is in stock, so stock comes from the GraphQL lowestPrice query.
+   */
   async prices(): Promise<Map<string, number | null>> {
-    if (this.priceCache && Date.now() - this.priceCache.at < 10 * 60_000) return this.priceCache.v;
-    const body = await this.req<{ gpus?: { id: string; price?: { secure?: number } }[] } | { id: string; price?: { secure?: number } }[]>(
-      "GET",
-      "/v2/catalog/gpus",
-    );
-    const list = Array.isArray(body) ? body : (body?.gpus ?? []);
+    if (this.priceCache && Date.now() - this.priceCache.at < 2 * 60_000) return this.priceCache.v;
+    const res = await this.fetchFn(GRAPHQL, {
+      method: "POST",
+      headers: { authorization: `Bearer ${this.apiKey}`, "content-type": "application/json" },
+      body: JSON.stringify({
+        query: "query { gpuTypes { id lowestPrice(input: { gpuCount: 1, secureCloud: true }) { stockStatus uninterruptablePrice } } }",
+      }),
+      signal: AbortSignal.timeout(30_000),
+    });
+    if (!res.ok) throw new Error(`runpod graphql: ${res.status}`);
+    const body = (await res.json()) as {
+      data?: { gpuTypes?: { id: string; lowestPrice?: { stockStatus?: string | null; uninterruptablePrice?: number | null } | null }[] };
+    };
     const v = new Map<string, number | null>();
-    for (const g of list) v.set(g.id, g.price?.secure ? Number(g.price.secure) : null);
+    for (const g of body.data?.gpuTypes ?? []) {
+      const lp = g.lowestPrice;
+      v.set(g.id, lp?.stockStatus && lp.uninterruptablePrice ? Number(lp.uninterruptablePrice) : null);
+    }
+    if (!v.size) throw new Error("runpod graphql: no gpu types");
     this.priceCache = { at: Date.now(), v };
     return v;
   }

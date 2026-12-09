@@ -18,7 +18,7 @@ export const ROUTE_META: Record<string, Meta> = {
   },
   "/gpus": {
     title: `GPU rental · ${BRAND.name}`,
-    description: `Rent a whole GPU, 24 to 180 GB, billed per minute from ${BRAND.name} credit. Opens at the $${T} launch.`,
+    description: `Rent a whole GPU, 24 to 180 GB, billed per minute from ${BRAND.name} credit.`,
   },
   "/developers": {
     title: `Developers · ${BRAND.name}`,

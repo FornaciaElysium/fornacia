@@ -49,7 +49,7 @@ function Hero() {
           </h1>
           <span aria-hidden data-swarm="DRAWING [RULE]" className="rule-draw block h-px w-40 bg-gradient-to-r from-aqua to-transparent" />
           <p className="max-w-[54ch] text-[17.5px] leading-[1.6] text-marble-2 sm:text-[19px]" data-swarm="WRITING [PROMISE]">
-            {BRAND.name} turns GPUs into a pay-per-output forge. Generate images, video, 3D and voice from <span className="text-marble">$0.010 an output</span>, let your agents pay their own way, and soon rent whole GPUs by the hour. No subscription. No card. Your wallet is the account.
+            {BRAND.name} turns GPUs into a pay-per-output forge. Generate images, video, 3D and voice from <span className="text-marble">$0.010 an output</span>, let your agents pay their own way, and rent whole GPUs by the minute. No subscription. No card. Your wallet is the account.
           </p>
           <div className="flex flex-wrap items-center gap-3 self-start" data-swarm="STRIKING [CTA]">
             <Button to="/app" arrow>
@@ -269,7 +269,7 @@ function Arsenal() {
               <div className="flex flex-col gap-6">
                 <GpuTable />
                 <p className="max-w-[70ch] text-[14.5px] leading-relaxed text-marble-3">
-                  From a 24 GB RTX 3090 to a 180 GB B200, with a PyTorch image, Jupyter and SSH. Higher {BRAND.name} tiers unlock the datacenter and frontier classes. Rental opens with the token launch.
+                  From a 24 GB RTX 3090 to a 180 GB B200, with a PyTorch image, Jupyter and SSH. Higher {BRAND.name} tiers unlock the datacenter and frontier classes. Rental is open.
                 </p>
               </div>
             )}
@@ -424,7 +424,7 @@ function Road() {
 /* ---------------------------------------------------------------- FAQ + close */
 
 export const HOME_FAQ = [
-  { q: `What is ${BRAND.name}?`, a: `A pay-per-output AI cloud on Elysium. You run open models for images, video, 3D and voice, and soon rent whole GPUs by the hour, paying in USDC, credit or $${BRAND.ticker}. A wallet is the only account you need.` },
+  { q: `What is ${BRAND.name}?`, a: `A pay-per-output AI cloud on Elysium. You run open models for images, video, 3D and voice, and rent whole GPUs by the minute, paying in USDC, credit or $${BRAND.ticker}. A wallet is the only account you need.` },
   { q: `Do I need $${BRAND.ticker} to use it?`, a: `No. Agents can pay per request in USDC with x402, and accounts can top up with credit. Paying with $${BRAND.ticker} adds 25% credit, and holding it unlocks free daily output and priority.` },
   { q: "How do AI agents pay?", a: "With x402. The agent POSTs a job, receives a 402 with the price, signs a USDC authorization on HyperEVM or Elysium, and sends it back. Our relayer pays the gas. No account and no API key." },
   { q: "What happens if a job fails?", a: "Its full cost comes back as credit on the same account or paying wallet, automatically. You never pay for an output you did not receive." },
