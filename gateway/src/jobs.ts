@@ -3,7 +3,7 @@ import type { Config } from "./config.ts";
 import { big, type Db } from "./db.ts";
 import { type Principal, keySpentToday } from "./auth.ts";
 import { returnFree, tryUseFree, unixDay } from "./holders.ts";
-import { charge, refundCharge, settle, type Charge } from "./ledger.ts";
+import { charge, NO_CHARGE, refundCharge, settle, type Charge } from "./ledger.ts";
 import { modelById, type ModelSpec } from "./models.ts";
 import type { TierStatus } from "./tiers.ts";
 import { extractOutput, pruneFiles, signedPath, uploadToken, type StoredFile } from "./files.ts";
@@ -98,7 +98,7 @@ export async function createJob(ctx: Ctx, who: Principal, modelId: string, rawIn
     }
 
     let paidWith: "free" | "credits" = "credits";
-    let c: Charge = { yieldMicro: 0n, tokenMicro: 0n, burnUnits: 0n };
+    let c: Charge = NO_CHARGE;
     if (tryFree && (await tryUseFree(q, ctx.cfg, who.user.id, price, status.perks.freeDailyMicro))) {
       paidWith = "free";
     } else {
@@ -109,11 +109,11 @@ export async function createJob(ctx: Ctx, who: Principal, modelId: string, rawIn
       c = await charge(q, who.user.id, `job:${id}`, price);
     }
     await q.query(
-      `INSERT INTO jobs (id, user_id, api_key_id, model, input, status, cost_micro, paid_with, token_micro, burn_units, yield_micro, provider)
-       VALUES ($1,$2,$3,$4,$5,'queued',$6,$7,$8,$9,$10,$11)`,
+      `INSERT INTO jobs (id, user_id, api_key_id, model, input, status, cost_micro, paid_with, token_micro, burn_units, yield_micro, promo_micro, provider)
+       VALUES ($1,$2,$3,$4,$5,'queued',$6,$7,$8,$9,$10,$11,$12)`,
       [
         id, who.user.id, who.apiKeyId, modelId, JSON.stringify(input), price.toString(), paidWith,
-        c.tokenMicro.toString(), c.burnUnits.toString(), c.yieldMicro.toString(), ctx.provider.name,
+        c.tokenMicro.toString(), c.burnUnits.toString(), c.yieldMicro.toString(), c.promoMicro.toString(), ctx.provider.name,
       ],
     );
   });
@@ -193,6 +193,7 @@ async function failJob(ctx: Ctx, id: string, error: string) {
     if (j.paid_with === "credits") {
       await refundCharge(q, Number(j.user_id), `job:${id}`, big(j.cost_micro), {
         yieldMicro: big(j.yield_micro),
+        promoMicro: big(j.promo_micro),
         tokenMicro: big(j.token_micro),
         burnUnits: big(j.burn_units),
       });
@@ -231,15 +232,22 @@ export async function listJobs(ctx: Ctx, userId: number, limit = 50): Promise<Jo
  */
 export async function expireOutputs(ctx: Ctx, nowSec = Math.floor(Date.now() / 1000)): Promise<{ marked: number; removed: number }> {
   const cutoff = new Date((nowSec - ctx.cfg.FILE_RETENTION_DAYS * 86_400) * 1000).toISOString();
+  // gallery entries keep their files until they are taken out or a moderator hides them for good
+  // (an entry hidden by reports alone waits for review with its file intact)
   const marked = await ctx.db.query(
     `UPDATE jobs SET output = (output - 'files') || '{"expired":true}'::jsonb
-      WHERE finished_at < $1 AND output IS NOT NULL AND output ? 'files' RETURNING id`,
+      WHERE finished_at < $1 AND output IS NOT NULL AND output ? 'files'
+        AND NOT EXISTS (SELECT 1 FROM gallery g WHERE g.job_id = jobs.id AND NOT (g.hidden AND g.reviewed)) RETURNING id`,
     [cutoff],
   );
   const removed = await pruneFiles(ctx.cfg, async (jobId) => {
-    const { rows } = await ctx.db.query(`SELECT finished_at FROM jobs WHERE id = $1`, [jobId]);
+    const { rows } = await ctx.db.query(
+      `SELECT finished_at, EXISTS (SELECT 1 FROM gallery g WHERE g.job_id = jobs.id AND NOT (g.hidden AND g.reviewed)) AS shown FROM jobs WHERE id = $1`,
+      [jobId],
+    );
     const row = rows[0];
     if (!row) return true; // orphan folder
+    if (row.shown) return false;
     const f = row.finished_at;
     return f != null && new Date(String(f)).getTime() < Date.parse(cutoff);
   });

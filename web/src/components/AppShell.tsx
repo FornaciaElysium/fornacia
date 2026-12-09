@@ -22,7 +22,7 @@ const OPEN_IN = [
 ];
 
 /** Queries that hold one account's data: dropped on sign-out so the next wallet never sees them. */
-const PRIVATE = new Set(["me", "jobs", "job", "keys"]);
+const PRIVATE = new Set(["me", "jobs", "job", "keys", "pods", "gallery-mine", "gallery-review"]);
 
 export function useMe() {
   const token = useSession();

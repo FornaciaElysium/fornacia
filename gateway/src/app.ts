@@ -21,6 +21,7 @@ import { mcpHandler, modelCatalogue, quote } from "./mcp.ts";
 import { openApi } from "./openapi.ts";
 import { skillMarkdown } from "./skill.ts";
 import { cachedStats } from "./stats.ts";
+import { contestView, galleryFile, isAdmin, like, listGallery, moderate, myEntries, publish, report, reviewQueue, unpublish } from "./gallery.ts";
 import { isX402Job, payAndRun, PaymentError, priceOf, requirements, X402_VERSION, type Rail } from "./x402.ts";
 
 type Env = { Variables: { who: Principal } };
@@ -89,6 +90,36 @@ function ipLimiter(limit: number) {
   };
 }
 
+/**
+ * Streams a file, honouring a single "bytes=" range so browsers (Safari on iOS in particular)
+ * can play and seek videos. Anything it cannot parse falls back to the whole file.
+ */
+export function fileResponse(path: string, size: number, rangeHeader: string | undefined, headers: Record<string, string>): Response {
+  const base = { ...headers, "accept-ranges": "bytes" };
+  const m = rangeHeader ? /^bytes=(\d*)-(\d*)$/.exec(rangeHeader.trim()) : null;
+  if (m && (m[1] !== "" || m[2] !== "")) {
+    let start: number;
+    let end: number;
+    if (m[1] === "") {
+      // suffix range: the last N bytes
+      const n = Number(m[2]);
+      start = Math.max(0, size - n);
+      end = size - 1;
+    } else {
+      start = Number(m[1]);
+      end = m[2] === "" ? size - 1 : Math.min(Number(m[2]), size - 1);
+    }
+    if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || size === 0 || start >= size || start > end) {
+      return new Response(null, { status: 416, headers: { ...base, "content-range": `bytes */${size}` } });
+    }
+    return new Response(Readable.toWeb(createReadStream(path, { start, end })) as ReadableStream, {
+      status: 206,
+      headers: { ...base, "content-length": String(end - start + 1), "content-range": `bytes ${start}-${end}/${size}` },
+    });
+  }
+  return new Response(Readable.toWeb(createReadStream(path)) as ReadableStream, { headers: { ...base, "content-length": String(size) } });
+}
+
 export function buildApp(ctx: Ctx, verify: SignatureVerifier, opts: { mcpWaitMs?: number; x402?: Rail | Rail[] } = {}) {
   const app = new Hono<Env>();
   const { db, cfg } = ctx;
@@ -114,11 +145,15 @@ export function buildApp(ctx: Ctx, verify: SignatureVerifier, opts: { mcpWaitMs?
   const smallBody = bodyLimit({ maxSize: 256 * 1024, onError: (c) => c.json({ error: "request body too large" }, 413) });
   app.use("*", async (c, next) => (c.req.method === "PUT" && c.req.path.startsWith("/v1/upload/") ? next() : smallBody(c, next)));
 
-  // per-IP limit on everything except worker uploads (those carry a per-job token)
+  // per-IP limit on everything except worker uploads (those carry a per-job token). Gallery files
+  // get their own, roomier budget: one gallery page loads dozens of them, and a video seeks in ranges.
   const ipAllow = ipLimiter(cfg.IP_RATE_PER_MIN);
+  const galleryAllow = ipLimiter(cfg.IP_RATE_PER_MIN * 10);
+  const galleryFileRe = /^\/v1\/gallery\/0x[0-9a-f]{64}\/file$/;
   app.use("*", async (c, next) => {
     if (c.req.method === "PUT" && c.req.path.startsWith("/v1/upload/")) return next();
-    if (!ipAllow(clientIp((n) => c.req.header(n)))) {
+    const allow = (c.req.method === "GET" || c.req.method === "HEAD") && galleryFileRe.test(c.req.path) ? galleryAllow : ipAllow;
+    if (!allow(clientIp((n) => c.req.header(n)))) {
       c.header("retry-after", "60");
       return c.json({ error: "too many requests from this address" }, 429);
     }
@@ -207,14 +242,11 @@ export function buildApp(ctx: Ctx, verify: SignatureVerifier, opts: { mcpWaitMs?
     const path = join(jobDir(cfg, jobId), name);
     const st = await stat(path).catch(() => null);
     if (!st?.isFile()) return c.json({ error: "not found (results are kept for " + cfg.FILE_RETENTION_DAYS + " days)" }, 404);
-    return new Response(Readable.toWeb(createReadStream(path)) as ReadableStream, {
-      headers: {
-        "content-type": contentTypeOf(name),
-        "content-length": String(st.size),
-        "cache-control": "private, max-age=3600",
-        "x-content-type-options": "nosniff",
-        "content-disposition": `inline; filename="${name}"`,
-      },
+    return fileResponse(path, st.size, c.req.header("range"), {
+      "content-type": contentTypeOf(name),
+      "cache-control": "private, max-age=3600",
+      "x-content-type-options": "nosniff",
+      "content-disposition": `inline; filename="${name}"`,
     });
   });
 
@@ -236,6 +268,46 @@ export function buildApp(ctx: Ctx, verify: SignatureVerifier, opts: { mcpWaitMs?
     const f = await saveFile(cfg, jobId, name, data);
     return c.json(f, 201);
   });
+
+  // ---------------------------------------------------------------- gallery (public reads)
+  /** Published outputs: `sort=top` ranks a contest week by holder votes, `sort=new` is newest first. */
+  app.get("/v1/gallery", async (c) => {
+    const sort = c.req.query("sort") === "new" ? "new" : "top";
+    const limit = Number(c.req.query("limit") ?? 24);
+    const cursor = c.req.query("cursor") ?? "";
+    const weekQ = c.req.query("week");
+    const week = weekQ == null ? undefined : Number(weekQ);
+    if (week !== undefined && !(Number.isSafeInteger(week) && week >= 0 && week < 1_000_000)) throw new JobError(400, "bad week");
+    let before: { us: bigint; id: string } | null = null;
+    if (sort === "new" && cursor) {
+      const [us, id] = cursor.split("~");
+      if (!us || !/^\d{1,17}$/.test(us) || !id || !validJobId(id)) throw new JobError(400, "bad cursor");
+      before = { us: BigInt(us), id };
+    }
+    const offset = sort === "top" && cursor ? Number(cursor) : 0;
+    if (!Number.isSafeInteger(offset) || offset < 0) throw new JobError(400, "bad cursor");
+    const h = c.req.header("authorization");
+    const viewer = h?.startsWith("Bearer ") ? await authenticate(db, h.slice(7)) : null;
+    return c.json(await listGallery(ctx, { sort, week, offset, before, limit: Number.isFinite(limit) ? limit : 24 }, viewer?.user.id ?? null));
+  });
+
+  /** The file of a visible gallery entry: public and cacheable for a short while (a hidden entry stops at once at the origin). */
+  app.get("/v1/gallery/:jobId/file", async (c) => {
+    const jobId = c.req.param("jobId");
+    if (!validJobId(jobId)) return c.json({ error: "not found" }, 404);
+    const f = await galleryFile(ctx, jobId);
+    const st = f ? await stat(f.path).catch(() => null) : null;
+    if (!f || !st?.isFile()) return c.json({ error: "not found" }, 404);
+    return fileResponse(f.path, st.size, c.req.header("range"), {
+      "content-type": contentTypeOf(f.name),
+      "cache-control": "public, max-age=300",
+      "x-content-type-options": "nosniff",
+      "content-disposition": `inline; filename="${f.name}"`,
+    });
+  });
+
+  /** This week's contest: dates, prizes, leaders, and the winners of past weeks. */
+  app.get("/v1/contest", async (c) => c.json(await contestView(ctx)));
 
   /** The GPU catalogue with list prices, also while rental is closed (for the website). */
   app.get("/v1/gpus", (c) =>
@@ -306,9 +378,11 @@ export function buildApp(ctx: Ctx, verify: SignatureVerifier, opts: { mcpWaitMs?
       balanceUsd: usd(b.totalMicro),
       tokenBackedUsd: usd(b.tokenMicro),
       gpuYieldUsd: usd(b.yieldMicro),
+      bonusUsd: usd(b.promoMicro),
       stakedTokens: ((await stakedOf(db, who.user.wallet)) / 10n ** 18n).toString(),
       tier: tierView(t),
       deposit: { contract: cfg.CREDITS_ADDRESS ?? null, account: who.user.depositTag, chainId: cfg.CHAIN_ID },
+      admin: isAdmin(cfg, who.user.wallet),
     };
   };
 
@@ -382,6 +456,60 @@ export function buildApp(ctx: Ctx, verify: SignatureVerifier, opts: { mcpWaitMs?
   authed.get("/jobs/:id", async (c) => {
     const j = await pollJob(ctx, c.req.param("id"), c.get("who").user.id);
     return j ? c.json(j) : c.json({ error: "not found" }, 404);
+  });
+
+  // ---------------------------------------------------------------- gallery (signed in)
+  const entryId = (c: Context<Env>) => {
+    const id = c.req.param("id") ?? "";
+    if (!validJobId(id)) throw new JobError(404, "entry not found");
+    return id;
+  };
+  const adminOnly = (c: Context<Env>) => {
+    sessionOnly(c);
+    if (!isAdmin(cfg, c.get("who").user.wallet)) throw new JobError(403, "moderators only");
+  };
+
+  authed.get("/gallery/mine", async (c) => c.json({ entries: await myEntries(ctx, c.get("who").user.id) }));
+
+  authed.get("/gallery/review", async (c) => {
+    adminOnly(c);
+    return c.json({ entries: await reviewQueue(ctx) });
+  });
+
+  authed.post("/gallery/:id", async (c) => {
+    sessionOnly(c);
+    const body = await jsonObject(c);
+    return c.json(await publish(ctx, c.get("who"), entryId(c), body.showPrompt !== false), 201);
+  });
+
+  authed.delete("/gallery/:id", async (c) => {
+    sessionOnly(c);
+    await unpublish(db, c.get("who"), entryId(c));
+    return c.body(null, 204);
+  });
+
+  authed.post("/gallery/:id/like", async (c) => {
+    sessionOnly(c);
+    return c.json(await like(ctx, c.get("who"), entryId(c), true));
+  });
+
+  authed.delete("/gallery/:id/like", async (c) => {
+    sessionOnly(c);
+    return c.json(await like(ctx, c.get("who"), entryId(c), false));
+  });
+
+  authed.post("/gallery/:id/report", async (c) => {
+    sessionOnly(c);
+    const body = await jsonObject(c);
+    return c.json(await report(ctx, c.get("who"), entryId(c), typeof body.reason === "string" ? body.reason : ""));
+  });
+
+  authed.post("/gallery/:id/moderate", async (c) => {
+    adminOnly(c);
+    const body = await jsonObject(c);
+    if (typeof body.hidden !== "boolean") throw new JobError(400, "hidden must be true or false");
+    if (!(await moderate(db, entryId(c), body.hidden))) throw new JobError(404, "entry not found");
+    return c.json({ hidden: body.hidden });
   });
 
   // ---------------------------------------------------------------- GPU rental

@@ -16,7 +16,7 @@ export interface YieldDay {
 /**
  * Stake credit for `day` (a unix day): stakers share a budget of GPU credits in proportion to their
  * stake. The budget is a share of the previous day's paid revenue (credits bought with HYPE/USDC,
- * not yield or token credits), within a floor and a ceiling. Runs once per day; safe to rerun.
+ * not stake, bonus or token credits), within a floor and a ceiling. Runs once per day; safe to rerun.
  */
 export async function distributeYield(db: Db, cfg: Config, day: number): Promise<YieldDay | null> {
   const done = await db.query(`SELECT 1 FROM yield_days WHERE day = $1`, [day]);
@@ -25,13 +25,14 @@ export async function distributeYield(db: Db, cfg: Config, day: number): Promise
   const from = new Date((day - 1) * 86_400_000).toISOString();
   const to = new Date(day * 86_400_000).toISOString();
   const rev = await db.query(
-    `SELECT COALESCE(SUM(cost_micro - token_micro - yield_micro), 0) AS m FROM jobs
+    `SELECT COALESCE(SUM(cost_micro - token_micro - yield_micro - promo_micro), 0) AS m FROM jobs
       WHERE status = 'done' AND paid_with = 'credits' AND finished_at >= $1 AND finished_at < $2`,
     [from, to],
   );
   // pods are billed by the minute: the paid part of each charge (not yield, not token credits)
   const podRev = await db.query(
-    `SELECT COALESCE(SUM(-delta_micro - COALESCE((meta->>'fromToken')::bigint, 0) - COALESCE((meta->>'fromYield')::bigint, 0)), 0) AS m
+    `SELECT COALESCE(SUM(-delta_micro - COALESCE((meta->>'fromToken')::bigint, 0) - COALESCE((meta->>'fromYield')::bigint, 0)
+                         - COALESCE((meta->>'fromPromo')::bigint, 0)), 0) AS m
        FROM ledger WHERE kind = 'charge' AND ref LIKE 'pod:%' AND created_at >= $1 AND created_at < $2`,
     [from, to],
   );

@@ -6,6 +6,7 @@ import { useModels } from "../../lib/data";
 import { AppShell, useSession } from "../../components/AppShell";
 import { Button, Chip } from "../../components/ui";
 import { JobResult } from "./Forge";
+import { ShareToGallery } from "./Share";
 
 const tone = (s: string) => (s === "done" ? "live" : s === "failed" ? "error" : "soon") as "live" | "error" | "soon";
 
@@ -56,6 +57,9 @@ function Viewer({ job, title, close }: { job: Job; title: string; close: () => v
           </button>
         </div>
         <JobResult job={job} />
+        <div className="mt-4">
+          <ShareToGallery job={job} />
+        </div>
         <p className="mt-4 font-mono text-[11.5px] break-all text-marble-3">Job {job.id}</p>
         <Link to={`/app?${new URLSearchParams({ model: job.model })}`} className="mt-3 inline-block text-[14px] text-marble-2 underline decoration-seam-2 underline-offset-4 hover:text-marble">
           Forge another

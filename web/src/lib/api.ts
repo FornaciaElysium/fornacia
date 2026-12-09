@@ -117,9 +117,57 @@ export interface Account {
   balanceUsd: string;
   tokenBackedUsd: string;
   gpuYieldUsd: string;
+  /** Bonus credit from contest prizes. */
+  bonusUsd?: string;
   stakedTokens: string;
   tier: { tier: string; title: string; heldTokens: string; perks: TierPerks; next: { tier: string; tokensMore: string } | null };
   deposit: { contract: string | null; account: string; chainId: number };
+  /** May moderate the gallery. */
+  admin?: boolean;
+}
+
+// ---- gallery and contest
+export interface GalleryEntry {
+  id: string;
+  model: string;
+  kind: "image" | "video";
+  url: string;
+  prompt: string | null;
+  author: string;
+  likes: number;
+  votes: number;
+  week: number;
+  createdAt: string;
+  liked?: boolean;
+  mine?: boolean;
+  hidden?: boolean;
+  reports?: number;
+  reasons?: string[];
+}
+export interface ContestWinner {
+  rank: number;
+  id: string;
+  author: string;
+  model: string;
+  kind: string;
+  votes: number;
+  prizeUsd: string;
+  url: string;
+}
+export interface Contest {
+  week: number;
+  startsAt: string;
+  endsAt: string;
+  settleDelayHours: number;
+  prizesUsd: string[];
+  minVotes: number;
+  leaders: GalleryEntry[];
+  results: { week: number; startsAt: string; winners: ContestWinner[] }[];
+}
+export interface LikeState {
+  likes: number;
+  votes: number;
+  liked: boolean;
 }
 export interface JobFile {
   name: string;
@@ -173,6 +221,20 @@ export const api = {
   pods: () => call<{ pods: Pod[] }>("GET", "/v1/pods", undefined, true).then((r) => r.pods),
   startPod: (gpu: string, sshPublicKey: string, diskGb: number) => call<Pod>("POST", "/v1/pods", { gpu, sshPublicKey, diskGb, image: "pytorch" }, true),
   stopPod: (id: string) => call<Pod>("DELETE", `/v1/pods/${encodeURIComponent(id)}`, undefined, true),
+  gallery: (sort: "top" | "new", cursor?: string | null, week?: number) => {
+    const q = new URLSearchParams({ sort, limit: "24" });
+    if (cursor) q.set("cursor", cursor);
+    if (week != null) q.set("week", String(week));
+    return call<{ entries: GalleryEntry[]; next: string | null }>("GET", `/v1/gallery?${q}`, undefined, true);
+  },
+  contest: () => call<Contest>("GET", "/v1/contest"),
+  galleryMine: () => call<{ entries: GalleryEntry[] }>("GET", "/v1/gallery/mine", undefined, true).then((r) => r.entries),
+  publish: (jobId: string, showPrompt: boolean) => call<GalleryEntry>("POST", `/v1/gallery/${encodeURIComponent(jobId)}`, { showPrompt }, true),
+  unpublish: (jobId: string) => call<Record<string, never>>("DELETE", `/v1/gallery/${encodeURIComponent(jobId)}`, undefined, true),
+  like: (jobId: string, on: boolean) => call<LikeState>(on ? "POST" : "DELETE", `/v1/gallery/${encodeURIComponent(jobId)}/like`, on ? {} : undefined, true),
+  report: (jobId: string, reason: string) => call<{ hidden: boolean }>("POST", `/v1/gallery/${encodeURIComponent(jobId)}/report`, { reason }, true),
+  reviewQueue: () => call<{ entries: GalleryEntry[] }>("GET", "/v1/gallery/review", undefined, true).then((r) => r.entries),
+  moderate: (jobId: string, hidden: boolean) => call<{ hidden: boolean }>("POST", `/v1/gallery/${encodeURIComponent(jobId)}/moderate`, { hidden }, true),
 };
 
 export interface GpuCapacity {

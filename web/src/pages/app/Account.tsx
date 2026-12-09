@@ -117,6 +117,12 @@ function Overview() {
               <dt className="label">Stake credit</dt>
               <dd className="mt-1 font-mono text-marble-2">{m ? usd(m.gpuYieldUsd, 2) : "—"}</dd>
             </div>
+            {m && Number(m.bonusUsd ?? 0) > 0 && (
+              <div>
+                <dt className="label">Contest prizes</dt>
+                <dd className="mt-1 font-mono text-marble-2">{usd(m.bonusUsd, 2)}</dd>
+              </div>
+            )}
           </dl>
         </section>
         <section className="card flex flex-col gap-5 p-6 sm:p-7">

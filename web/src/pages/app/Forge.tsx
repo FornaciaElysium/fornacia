@@ -6,6 +6,7 @@ import { api, ApiError, safeUrl, usd, type Job, type Model, type SchemaProp } fr
 import { KIND_LABEL, MODEL_META, useModels } from "../../lib/data";
 import { AppShell, useMe } from "../../components/AppShell";
 import { Button, Chip, Label } from "../../components/ui";
+import { ShareToGallery } from "./Share";
 
 type Values = Record<string, string>;
 
@@ -279,7 +280,10 @@ function Workbench() {
           {job.data && <span className="font-mono text-[11.5px] text-marble-3">{usd(Number(job.data.costMicro) / 1e6, 3)} · {job.data.paidWith}</span>}
         </div>
         {job.data ? (
-          <JobResult job={job.data} />
+          <>
+            <JobResult job={job.data} />
+            <ShareToGallery job={job.data} />
+          </>
         ) : job.isError ? (
           <p role="alert" className="rounded-[4px] border border-cinnabar/40 bg-cinnabar/5 p-5 text-[14.5px] text-marble-2">
             Could not load this job: {(job.error as Error).message}. It is listed in <Link to="/app/outputs" className="underline decoration-seam-2 underline-offset-4 hover:text-marble">Outputs</Link> once it finishes.

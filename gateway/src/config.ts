@@ -76,6 +76,14 @@ const schema = z.object({
   POD_MIN_START_MIN: z.coerce.number().default(10), // credit needed to start: this many minutes
   POD_STOP_AT_MIN: z.coerce.number().default(2), // auto-stop when fewer minutes of credit remain
 
+  // gallery and weekly contest
+  ADMIN_WALLETS: z.string().default(""), // comma-separated wallets that may moderate the gallery
+  GALLERY_DAILY_PUBLISH: z.coerce.number().int().min(1).default(10), // entries per wallet per day
+  GALLERY_HIDE_REPORTS: z.coerce.number().int().min(1).default(3), // reports that hide an entry until reviewed
+  CONTEST_PRIZES_USD: z.string().default("20,10,5"), // bonus credit for places 1, 2, 3... ("" = no prizes)
+  CONTEST_MIN_VOTES: z.coerce.number().int().min(1).default(3), // holder votes an entry needs to place
+  CONTEST_SETTLE_DELAY_HOURS: z.coerce.number().min(0).max(168).default(12), // review time after a week closes
+
   // abuse limits on public (unauthenticated) routes, per client IP
   IP_RATE_PER_MIN: z.coerce.number().default(120),
 

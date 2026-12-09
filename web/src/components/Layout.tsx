@@ -12,6 +12,7 @@ import { Swarm } from "./Swarm";
 const LINKS = [
   { to: "/models", label: "Models" },
   { to: "/gpus", label: "GPUs" },
+  { to: "/gallery", label: "Gallery" },
   { to: "/developers", label: "Developers" },
   { to: "/docs", label: "Docs" },
   { to: "/token", label: `$${BRAND.ticker}` },
@@ -118,6 +119,7 @@ const COLS = [
       { to: "/app", label: "Open the Forge" },
       { to: "/models", label: "Models" },
       { to: "/gpus", label: "GPU rental" },
+      { to: "/gallery", label: "Gallery & contest" },
       { to: "/pricing", label: "Pricing" },
     ],
   },

@@ -21,6 +21,7 @@ import { unixDay } from "./holders.ts";
 import { tickPods, type PodCtx } from "./pods.ts";
 import { MockPods, RunPodPods } from "./providers/pods.ts";
 import { sweepX402, viemRails, x402Enabled } from "./x402.ts";
+import { prizesMicro, settleContests } from "./gallery.ts";
 
 // A stray rejected promise (a background RPC or provider call nobody awaited) is logged; it must
 // not take down the API and every worker loop with it.
@@ -31,6 +32,7 @@ if (process.env.NODE_ENV === "production" && cfg.FILE_SECRET.startsWith("dev-onl
   console.error("FILE_SECRET is the development default. Set a random 32+ character secret before running in production.");
   process.exit(1);
 }
+prizesMicro(cfg); // a bad CONTEST_PRIZES_USD stops the start, not the first settlement
 const db = await openDb(cfg.DATABASE_URL);
 const chain = clients(cfg);
 
@@ -143,6 +145,12 @@ every("earn", 60 * 60_000, async () => {
 every("buyback", 30 * 60_000, async () => {
   const r = await runBuyback(cfg, chain);
   if (r) console.log(`[buyback] spent ${Number(r.hypeIn) / 1e18} HYPE; ${Number(r.burned) / 1e18} tokens burned in total`);
+});
+
+every("contest", 30 * 60_000, async () => {
+  for (const w of await settleContests(ctx)) {
+    console.log(`[contest] week ${w.week} settled: ${w.winners.map((x) => `#${x.rank} ${x.author} ${x.votes} votes $${x.prizeUsd}`).join(", ") || "no winner"}`);
+  }
 });
 
 every("tier-thresholds", 10 * 60_000, async () => {

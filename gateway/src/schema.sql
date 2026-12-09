@@ -223,3 +223,53 @@ CREATE UNIQUE INDEX IF NOT EXISTS x402_pay_once ON x402_payments (network, owner
 ALTER TABLE x402_payments DROP CONSTRAINT IF EXISTS x402_payments_owner_nonce_key;
 CREATE INDEX IF NOT EXISTS x402_settling ON x402_payments (created_at) WHERE status = 'settling';
 CREATE INDEX IF NOT EXISTS x402_owner_failed ON x402_payments (owner, created_at) WHERE status = 'failed';
+
+-- ---------------------------------------------------------------- v7: bonus credit, gallery, weekly contest
+-- Bonus credit (contest prizes) is spent after stake credit; it is never paid revenue and never burned.
+ALTER TABLE balances ADD COLUMN IF NOT EXISTS promo_micro BIGINT NOT NULL DEFAULT 0 CHECK (promo_micro >= 0);
+ALTER TABLE jobs ADD COLUMN IF NOT EXISTS promo_micro BIGINT NOT NULL DEFAULT 0;
+
+-- Outputs their owners chose to show in public. A published output's file outlives the retention window.
+CREATE TABLE IF NOT EXISTS gallery (
+  job_id        TEXT PRIMARY KEY REFERENCES jobs(id),
+  user_id       BIGINT NOT NULL REFERENCES users(id),
+  model         TEXT NOT NULL,
+  kind          TEXT NOT NULL,                   -- image | video
+  file          TEXT NOT NULL,                   -- file name in the job folder
+  prompt        TEXT,                            -- null when the owner keeps it private
+  week          INT NOT NULL,                    -- contest week it entered (weeks start Monday 00:00 UTC)
+  likes         INT NOT NULL DEFAULT 0 CHECK (likes >= 0),
+  votes         INT NOT NULL DEFAULT 0 CHECK (votes >= 0), -- likes from holder wallets: the contest score
+  reports       INT NOT NULL DEFAULT 0 CHECK (reports >= 0),
+  hidden        BOOLEAN NOT NULL DEFAULT false,  -- by a moderator, or by enough reports until reviewed
+  reviewed      BOOLEAN NOT NULL DEFAULT false,  -- a moderator decided (or the owner withdrew it): reports no longer hide it
+  created_at    TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+-- reports a moderator has seen; more than this puts the entry back in the review queue
+ALTER TABLE gallery ADD COLUMN IF NOT EXISTS reviewed_reports INT NOT NULL DEFAULT 0;
+CREATE INDEX IF NOT EXISTS gallery_week ON gallery (week, votes DESC, created_at) WHERE NOT hidden;
+CREATE INDEX IF NOT EXISTS gallery_new ON gallery (created_at DESC) WHERE NOT hidden;
+CREATE INDEX IF NOT EXISTS gallery_user ON gallery (user_id, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS gallery_likes (
+  job_id        TEXT NOT NULL REFERENCES gallery(job_id) ON DELETE CASCADE,
+  user_id       BIGINT NOT NULL REFERENCES users(id),
+  counts        BOOLEAN NOT NULL,                -- the voter held at least the Holder tier when voting
+  created_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (job_id, user_id)
+);
+
+CREATE TABLE IF NOT EXISTS gallery_reports (
+  job_id        TEXT NOT NULL REFERENCES gallery(job_id) ON DELETE CASCADE,
+  user_id       BIGINT NOT NULL REFERENCES users(id),
+  reason        TEXT NOT NULL DEFAULT '',
+  created_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (job_id, user_id)
+);
+
+-- One row per settled week: the winners as they stood at the close (later changes do not rewrite it).
+CREATE TABLE IF NOT EXISTS contest_weeks (
+  week          INT PRIMARY KEY,
+  winners       JSONB NOT NULL,
+  settled_at    TIMESTAMPTZ NOT NULL DEFAULT now()
+);

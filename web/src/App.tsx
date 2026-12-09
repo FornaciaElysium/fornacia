@@ -5,6 +5,7 @@ import Home from "./pages/Home";
 
 const Models = lazy(() => import("./pages/Models"));
 const Gpus = lazy(() => import("./pages/Gpus"));
+const Gallery = lazy(() => import("./pages/Gallery"));
 const Developers = lazy(() => import("./pages/Developers"));
 const Token = lazy(() => import("./pages/Token"));
 const Pricing = lazy(() => import("./pages/Pricing"));
@@ -30,6 +31,7 @@ export default function App() {
           <Route index element={<Home />} />
           <Route path="models" element={<Models />} />
           <Route path="gpus" element={<Gpus />} />
+          <Route path="gallery" element={<Gallery />} />
           <Route path="developers" element={<Developers />} />
           <Route path="token" element={<Token />} />
           <Route path="pricing" element={<Pricing />} />

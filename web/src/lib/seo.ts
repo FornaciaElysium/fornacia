@@ -20,6 +20,10 @@ export const ROUTE_META: Record<string, Meta> = {
     title: `GPU rental · ${BRAND.name}`,
     description: `Rent a whole GPU, 24 to 180 GB, billed per minute from ${BRAND.name} credit.`,
   },
+  "/gallery": {
+    title: `Gallery & weekly contest · ${BRAND.name}`,
+    description: `Images and clips forged on ${BRAND.name}. Every week the entries with the most $${BRAND.ticker} holder votes win forge credit.`,
+  },
   "/developers": {
     title: `Developers · ${BRAND.name}`,
     description: "REST API, OpenAPI spec, MCP tools and x402. Agents pay per request in USDC on HyperEVM or Elysium, with no account and no API key.",
