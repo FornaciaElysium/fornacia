@@ -6,6 +6,7 @@ export const creditsAbi = parseAbi([
   "event Deposited(address indexed payer, address indexed asset, uint256 amount, bytes32 indexed account)",
   "function burnUsed(uint256 amount, bytes32 batchId)",
   "function tokenHeldForCredits() view returns (uint256)",
+  "function burnRoomToday() view returns (uint256)",
 ]);
 export const receiptsAbi = parseAbi(["function seal(uint256 hour, bytes32 root, uint32 count)", "function seals(uint256) view returns (bytes32 root, uint32 count, uint64 sealedAt)"]);
 export const oracleAbi = parseAbi([

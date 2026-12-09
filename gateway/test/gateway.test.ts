@@ -166,6 +166,31 @@ describe("API", () => {
     expect((await env.call("GET", "/v1/me")).status).toBe(401);
   });
 
+  it("signs out on the server, one session or every device", async () => {
+    const env = await setup();
+    const key = generatePrivateKey();
+    const a = await login(env, key);
+    const b = await login(env, key); // same wallet, second device
+    expect((await env.call("GET", "/v1/me", undefined, a.token)).status).toBe(200);
+    expect((await env.call("POST", "/v1/auth/logout", undefined, a.token)).status).toBe(204);
+    expect((await env.call("GET", "/v1/me", undefined, a.token)).status).toBe(401);
+    expect((await env.call("GET", "/v1/me", undefined, b.token)).status).toBe(200);
+
+    const c = await login(env, key);
+    const other = await login(env); // another wallet is untouched
+    const all = await env.call("POST", "/v1/auth/logout-all", undefined, c.token);
+    expect(all.status).toBe(200);
+    expect(all.body.ended).toBe(2);
+    expect((await env.call("GET", "/v1/me", undefined, b.token)).status).toBe(401);
+    expect((await env.call("GET", "/v1/me", undefined, c.token)).status).toBe(401);
+    expect((await env.call("GET", "/v1/me", undefined, other.token)).status).toBe(200);
+
+    // an API key cannot end sessions
+    const k = await env.call("POST", "/v1/keys", { label: "bot" }, other.token);
+    expect((await env.call("POST", "/v1/auth/logout-all", undefined, k.body.key)).status).toBe(403);
+    expect((await env.call("GET", "/v1/me", undefined, other.token)).status).toBe(200);
+  });
+
   it("generates with credits, refunds on failure", async () => {
     const env = await setup();
     const s = await login(env);

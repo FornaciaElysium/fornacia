@@ -90,7 +90,12 @@ export const siweAdapter = createAuthenticationAdapter<string>({
       return false;
     }
   },
-  signOut: async () => session.set(null),
+  signOut: async () => signOut(),
 });
 
-export const signOut = () => session.set(null);
+/** Ends the session on the server as well, so a copied token stops working. `call` reads the
+ *  token before its first await, so clearing it right after still sends it. */
+export function signOut() {
+  if (session.get()) api.logout().catch(() => {}); // already expired or offline: nothing to end
+  session.set(null);
+}

@@ -17,6 +17,7 @@ const WalletRoot = lazy(() => import("./components/WalletRoot"));
 const Forge = lazy(() => import("./pages/app/Forge"));
 const Outputs = lazy(() => import("./pages/app/Outputs"));
 const Account = lazy(() => import("./pages/app/Account"));
+const SafePage = lazy(() => import("./pages/app/Safe"));
 const NotFound = lazy(() => import("./pages/NotFound"));
 
 export default function App() {
@@ -39,6 +40,7 @@ export default function App() {
             <Route index element={<Forge />} />
             <Route path="outputs" element={<Outputs />} />
             <Route path="account" element={<Account />} />
+            <Route path="safe" element={<SafePage />} />
           </Route>
           <Route path="*" element={<NotFound />} />
         </Route>

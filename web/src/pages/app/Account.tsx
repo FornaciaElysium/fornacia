@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { api, usd } from "../../lib/api";
+import { api, session, usd } from "../../lib/api";
 import { BRAND } from "../../lib/brand";
 import { AppShell, useMe, useSession } from "../../components/AppShell";
 import { Button, Chip, CopyButton, Label } from "../../components/ui";
@@ -158,8 +158,36 @@ function Overview() {
           <Label>Wallet</Label>
           <code className="break-all font-mono text-[13px] text-marble">{m?.wallet ?? "—"}</code>
           <p className="text-[13.5px] text-marble-3">Held ${BRAND.ticker}: {m ? Number(m.tier.heldTokens).toLocaleString("en-US") : "—"} · Staked: {m ? Number(m.stakedTokens).toLocaleString("en-US") : "—"}</p>
+          <SignOutEverywhere />
         </section>
       </div>
+    </div>
+  );
+}
+
+/** Ends every session of this wallet, on every device, including this one. API keys stay. */
+function SignOutEverywhere() {
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const run = async () => {
+    if (!window.confirm("Sign out of this wallet on every device? API keys keep working; revoke them above if needed.")) return;
+    setBusy(true);
+    setErr("");
+    try {
+      await api.logoutAll();
+      session.set(null);
+    } catch (e) {
+      setErr((e as Error).message);
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="flex flex-col gap-2 border-t border-seam pt-4">
+      <Button kind="secondary" className="self-start" onClick={run} disabled={busy}>
+        {busy ? "Signing out…" : "Sign out everywhere"}
+      </Button>
+      <p className="text-[13px] text-marble-3">Lost a device or shared a session by mistake? This ends every sign-in of this wallet at once.</p>
+      {err && <p role="alert" className="text-[13px] text-cinnabar">{err}</p>}
     </div>
   );
 }

@@ -6,7 +6,7 @@ import { stat } from "node:fs/promises";
 import { join } from "node:path";
 import { Readable } from "node:stream";
 import type { Hex } from "viem";
-import { AuthError, authenticate, createApiKey, issueNonce, signIn, siweStatement, type Principal, type SignatureVerifier } from "./auth.ts";
+import { AuthError, authenticate, createApiKey, issueNonce, sha256, signIn, siweStatement, type Principal, type SignatureVerifier } from "./auth.ts";
 import { brand } from "./brand.ts";
 import { InsufficientCredits, getBalance } from "./ledger.ts";
 import { createJob, JobError, listJobs, pollJob, type Ctx } from "./jobs.ts";
@@ -45,8 +45,10 @@ function rateLimiter() {
     const window = Math.floor(Date.now() / 60_000);
     const h = hits.get(userId);
     if (!h || h.window !== window) {
+      // Prune only entries from past windows: clearing the whole map would reset every user's
+      // count, which a flood of fresh accounts could trigger on purpose.
+      if (hits.size > 50_000) for (const [id, e] of hits) if (e.window !== window) hits.delete(id);
       hits.set(userId, { window, n: 1 });
-      if (hits.size > 100_000) hits.clear();
       return true;
     }
     h.n++;
@@ -345,6 +347,21 @@ export function buildApp(ctx: Ctx, verify: SignatureVerifier, opts: { mcpWaitMs?
     if (!Number.isSafeInteger(id) || id <= 0) throw new JobError(400, "bad key id");
     await db.query(`UPDATE api_keys SET revoked_at = now() WHERE id = $1 AND user_id = $2 AND revoked_at IS NULL`, [id, c.get("who").user.id]);
     return c.body(null, 204);
+  });
+
+  // Sign-out ends the session on the server too, so a copied token stops working at once.
+  authed.post("/auth/logout", async (c) => {
+    sessionOnly(c);
+    const token = c.req.header("authorization")!.slice(7);
+    await db.query(`DELETE FROM sessions WHERE token_hash = $1`, [sha256(token)]);
+    return c.body(null, 204);
+  });
+
+  /** Ends every session of this wallet, on every device (API keys are revoked separately). */
+  authed.post("/auth/logout-all", async (c) => {
+    sessionOnly(c);
+    const { rows } = await db.query(`DELETE FROM sessions WHERE user_id = $1 RETURNING user_id`, [c.get("who").user.id]);
+    return c.json({ ended: rows.length });
   });
 
   authed.post("/generate", async (c) => {

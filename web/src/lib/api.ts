@@ -166,6 +166,8 @@ export const api = {
   keys: () => call<{ keys: ApiKey[] }>("GET", "/v1/keys", undefined, true).then((r) => r.keys),
   createKey: (label: string, dailyCapUsd?: number) => call<{ id: number; key: string }>("POST", "/v1/keys", { label, dailyCapUsd }, true),
   revokeKey: (id: number) => call<Record<string, never>>("DELETE", `/v1/keys/${id}`, undefined, true),
+  logout: () => call<Record<string, never>>("POST", "/v1/auth/logout", undefined, true),
+  logoutAll: () => call<{ ended: number }>("POST", "/v1/auth/logout-all", undefined, true),
 };
 
 /** "$0.012" for small amounts, "$1,234.50" for large ones. */

@@ -3,7 +3,11 @@ pragma solidity ^0.8.28;
 
 import {Test} from "forge-std/Test.sol";
 import {Deploy} from "../script/Deploy.s.sol";
-import {PoolKey} from "../src/BuybackBurner.sol";
+import {PoolKey, BuybackBurner} from "../src/BuybackBurner.sol";
+import {ComputeCredits} from "../src/ComputeCredits.sol";
+import {PriceOracle} from "../src/PriceOracle.sol";
+import {UsageReceipts} from "../src/UsageReceipts.sol";
+import {HolderEarn} from "../src/HolderEarn.sol";
 import {MockRewardToken, MockPoolHook} from "./mocks/MontraMocks.sol";
 
 contract DeployTest is Test {
@@ -41,6 +45,24 @@ contract DeployTest is Test {
         vm.stopPrank();
         assertEq(d.oracle.owner(), OWNER);
         assertEq(d.buyback.owner(), OWNER);
+
+        // the owner can never give ownership away by mistake: funds and limits would be frozen
+        vm.startPrank(OWNER);
+        vm.expectRevert(ComputeCredits.RenounceDisabled.selector);
+        d.credits.renounceOwnership();
+        vm.expectRevert(PriceOracle.RenounceDisabled.selector);
+        d.oracle.renounceOwnership();
+        vm.expectRevert(UsageReceipts.RenounceDisabled.selector);
+        d.receipts.renounceOwnership();
+        vm.expectRevert(HolderEarn.RenounceDisabled.selector);
+        d.earn.renounceOwnership();
+        vm.expectRevert(BuybackBurner.RenounceDisabled.selector);
+        d.buyback.renounceOwnership();
+        vm.stopPrank();
+        assertEq(d.credits.owner(), OWNER);
+
+        // burns are capped at 1% of the supply per day
+        assertEq(d.credits.dailyBurnCap(), token.totalSupply() / 100);
 
         // hot keys get only their narrow roles
         assertTrue(d.oracle.isReporter(REPORTER));

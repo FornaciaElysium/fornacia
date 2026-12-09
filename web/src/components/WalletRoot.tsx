@@ -1,4 +1,4 @@
-import { Outlet } from "react-router-dom";
+import { Outlet, useLocation } from "react-router-dom";
 import { WagmiProvider } from "wagmi";
 import { RainbowKitAuthenticationProvider, RainbowKitProvider, darkTheme, type Theme } from "@rainbow-me/rainbowkit";
 import "@rainbow-me/rainbowkit/styles.css";
@@ -53,9 +53,11 @@ function Disclaimer({ Text, Link }: { Text: React.FC<{ children: React.ReactNode
  */
 export default function WalletRoot() {
   const token = useSession();
+  // The treasury Safe page only needs a connected wallet: no sign-in message for its signers.
+  const signIn = !useLocation().pathname.startsWith("/app/safe");
   return (
     <WagmiProvider config={wagmiConfig}>
-      <RainbowKitAuthenticationProvider adapter={siweAdapter} status={token ? "authenticated" : "unauthenticated"}>
+      <RainbowKitAuthenticationProvider adapter={siweAdapter} status={token ? "authenticated" : "unauthenticated"} enabled={signIn}>
         <RainbowKitProvider theme={theme} modalSize="compact" appInfo={{ appName: BRAND.name, learnMoreUrl: "https://ethereum.org/en/wallets/", disclaimer: Disclaimer }}>
           <Outlet />
         </RainbowKitProvider>

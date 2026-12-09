@@ -177,4 +177,11 @@ contract BuybackBurner is Ownable2Step, ReentrancyGuard {
         dailyCap = cap;
         emit LimitsSet(s, w, perCall, cap);
     }
+
+    error RenounceDisabled();
+
+    /// @dev Without an owner HYPE held for buybacks could never be returned to the treasury and limits could never change.
+    function renounceOwnership() public pure override {
+        revert RenounceDisabled();
+    }
 }

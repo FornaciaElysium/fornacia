@@ -39,6 +39,10 @@ contract ComputeCredits is Ownable2Step, ReentrancyGuard, Pausable {
     mapping(bytes32 => bool) public burnBatchUsed; // a resent burn batch must not burn twice
     uint256 public tokenHeldForCredits; // project-token balance that backs unburned credits
     uint256 public totalBurned;
+    /// @notice Most project tokens the operator may burn per UTC day; 0 = no limit. Bounds what a
+    ///         stolen operator key can destroy before the owner replaces it.
+    uint256 public dailyBurnCap;
+    mapping(uint256 => uint256) public burnedOnDay; // day => amount
 
     event Deposited(address indexed payer, address indexed asset, uint256 amount, bytes32 indexed account);
     event Refunded(bytes32 indexed refundId, address indexed to, address indexed asset, uint256 amount);
@@ -47,6 +51,7 @@ contract ComputeCredits is Ownable2Step, ReentrancyGuard, Pausable {
     event AssetConfigured(address indexed asset, AssetConfig config);
     event OperatorSet(address operator);
     event TreasurySet(address treasury);
+    event DailyBurnCapSet(uint256 cap);
 
     error NotOperator();
     error AssetDisabled(address asset);
@@ -58,6 +63,8 @@ contract ComputeCredits is Ownable2Step, ReentrancyGuard, Pausable {
     error InsufficientHeld();
     error TransferFailed();
     error ZeroAddress();
+    error BurnCapReached();
+    error RenounceDisabled();
 
     modifier onlyOperator() {
         if (msg.sender != operator) revert NotOperator();
@@ -115,10 +122,21 @@ contract ComputeCredits is Ownable2Step, ReentrancyGuard, Pausable {
         if (burnBatchUsed[batchId]) revert BatchReplay(batchId);
         burnBatchUsed[batchId] = true;
         if (amount > tokenHeldForCredits) revert InsufficientHeld();
+        uint256 day = block.timestamp / 1 days;
+        uint256 total = burnedOnDay[day] + amount;
+        if (dailyBurnCap != 0 && total > dailyBurnCap) revert BurnCapReached();
+        burnedOnDay[day] = total;
         tokenHeldForCredits -= amount;
         totalBurned += amount;
         ILaunchToken(projectToken).burn(amount);
         emit Burned(amount, batchId);
+    }
+
+    /// @notice Tokens that may still be burned today under the daily cap.
+    function burnRoomToday() external view returns (uint256) {
+        if (dailyBurnCap == 0) return type(uint256).max;
+        uint256 used = burnedOnDay[block.timestamp / 1 days];
+        return used >= dailyBurnCap ? 0 : dailyBurnCap - used;
     }
 
     /// @notice Refund unused credits. Each refundId can be paid once.
@@ -166,6 +184,16 @@ contract ComputeCredits is Ownable2Step, ReentrancyGuard, Pausable {
         if (treasury_ == address(0)) revert ZeroAddress();
         treasury = treasury_;
         emit TreasurySet(treasury_);
+    }
+
+    function setDailyBurnCap(uint256 cap) external onlyOwner {
+        dailyBurnCap = cap;
+        emit DailyBurnCapSet(cap);
+    }
+
+    /// @dev An owner-less cashier could never withdraw revenue or change limits again.
+    function renounceOwnership() public pure override {
+        revert RenounceDisabled();
     }
 
     function pause() external {

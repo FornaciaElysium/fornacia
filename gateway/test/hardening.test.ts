@@ -162,6 +162,7 @@ describe("burns", () => {
     const logs: { batchId: Hex; transactionHash: Hex }[] = [];
     let n = 0;
     let mine = true;
+    let room = 2n ** 256n - 1n; // no cap
     const c = {
       operator: {
         chain: undefined,
@@ -178,6 +179,7 @@ describe("burns", () => {
       },
       pub: {
         getBlockNumber: async () => 100n,
+        readContract: async () => room,
         getTransactionReceipt: async ({ hash }: { hash: Hex }) => {
           const s = mined.get(hash);
           if (!s) throw new Error("not found");
@@ -191,7 +193,7 @@ describe("burns", () => {
         getLogs: async ({ args }: { args: { batchId: Hex } }) => logs.filter((l) => l.batchId === args.batchId),
       },
     };
-    return { c: c as never, sent, mined, logs, setMine: (v: boolean) => (mine = v) };
+    return { c: c as never, sent, mined, logs, setMine: (v: boolean) => (mine = v), setRoom: (v: bigint) => (room = v) };
   }
 
   it("burns every settled unit once, including rows committed after an earlier batch", async () => {
@@ -213,6 +215,28 @@ describe("burns", () => {
     expect(await burnBatch(db, cfg, f.c)).toBe(27n);
     expect(await burnBatch(db, cfg, f.c)).toBe(0n);
     expect(f.sent.map((s) => s.units)).toEqual([10n, 27n]);
+  });
+
+  it("keeps each batch within the contract's daily burn cap", async () => {
+    const { db, cfg, user } = await env({ CREDITS_ADDRESS: "0x000000000000000000000000000000000000c0de" });
+    await credit(db, user.id, "deposit", "tok", 1_000_000n, 1_000n);
+    for (const [ref, micro] of [["a", 10_000n], ["b", 20_000n], ["c", 30_000n]] as const) {
+      await db.tx(async (q) => {
+        const c = await charge(q, user.id, ref, micro);
+        await settle(q, user.id, ref, c.burnUnits);
+      });
+    }
+    expect((await pendingBurn(db)).units).toBe(60n); // rows of 10, 20 and 30 units
+    const f = fakeChain();
+    f.setRoom(0n);
+    expect(await burnBatch(db, cfg, f.c)).toBe(0n); // cap used up today: nothing claimed
+    expect(f.sent).toHaveLength(0);
+    f.setRoom(35n);
+    expect(await burnBatch(db, cfg, f.c)).toBe(30n); // 10 + 20 fit, 30 more would not
+    f.setRoom(100n);
+    expect(await burnBatch(db, cfg, f.c)).toBe(30n);
+    expect((await pendingBurn(db)).units).toBe(0n);
+    expect(f.sent.map((s) => s.units)).toEqual([30n, 30n]);
   });
 
   it("never burns twice after a crash between sending and recording", async () => {

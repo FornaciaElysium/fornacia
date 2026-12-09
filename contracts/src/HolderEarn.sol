@@ -126,4 +126,11 @@ contract HolderEarn is Ownable2Step, ReentrancyGuard {
         distributor = distributor_;
         emit DistributorSet(distributor_);
     }
+
+    error RenounceDisabled();
+
+    /// @dev Without an owner no one could veto a bad root or change the distributor again.
+    function renounceOwnership() public pure override {
+        revert RenounceDisabled();
+    }
 }

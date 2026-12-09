@@ -182,4 +182,11 @@ contract PriceOracle is Ownable2Step {
         Observation memory ob = o[(oldestIdx + lo) % CARDINALITY];
         return ob.cumulative + uint256(ob.price) * (t - ob.timestamp);
     }
+
+    error RenounceDisabled();
+
+    /// @dev Without an owner feeds could never be disabled or fixed again.
+    function renounceOwnership() public pure override {
+        revert RenounceDisabled();
+    }
 }

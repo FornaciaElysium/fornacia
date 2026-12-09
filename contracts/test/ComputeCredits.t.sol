@@ -132,6 +132,39 @@ contract ComputeCreditsTest is Test {
         assertEq(credits.tokenHeldForCredits(), 80 ether);
     }
 
+    function test_dailyBurnCap() public {
+        vm.startPrank(alice);
+        token.approve(address(credits), 1_000 ether);
+        credits.depositToken(address(token), 1_000 ether, 0);
+        vm.stopPrank();
+        assertEq(credits.burnRoomToday(), type(uint256).max); // no cap set
+
+        vm.prank(operator);
+        vm.expectRevert();
+        credits.setDailyBurnCap(1); // owner only
+        credits.setDailyBurnCap(100 ether);
+        assertEq(credits.burnRoomToday(), 100 ether);
+
+        vm.startPrank(operator);
+        credits.burnUsed(60 ether, bytes32("d1"));
+        assertEq(credits.burnRoomToday(), 40 ether);
+        vm.expectRevert(ComputeCredits.BurnCapReached.selector);
+        credits.burnUsed(41 ether, bytes32("d2"));
+        credits.burnUsed(40 ether, bytes32("d2")); // the reverted batch id was not used up
+        assertEq(credits.burnRoomToday(), 0);
+        vm.warp(block.timestamp + 1 days); // a new UTC day resets the room
+        assertEq(credits.burnRoomToday(), 100 ether);
+        credits.burnUsed(100 ether, bytes32("d3"));
+        vm.stopPrank();
+        assertEq(credits.totalBurned(), 200 ether);
+    }
+
+    function test_renounceDisabled() public {
+        vm.expectRevert(ComputeCredits.RenounceDisabled.selector);
+        credits.renounceOwnership();
+        assertEq(credits.owner(), address(this));
+    }
+
     function test_pause() public {
         vm.prank(operator);
         credits.pause();

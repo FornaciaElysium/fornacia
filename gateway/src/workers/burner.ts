@@ -52,13 +52,21 @@ export async function burnBatch(db: Db, cfg: Config, c: ReturnType<typeof client
     // Sent, not mined, not reverted: wait before sending again, it may still be in the mempool.
     if (b.tx_hash && nowMs - new Date(b.created_at).getTime() < RESEND_AFTER_MS) return 0n;
   } else {
-    // 2. Claim every unburned settle row into a new batch.
+    // 2. Claim unburned settle rows into a new batch, no more than the contract's daily cap allows
+    //    (a batch over the cap would revert every run); the rest waits for the next UTC day.
+    const room = (await c.pub.readContract({ address: credits, abi: creditsAbi, functionName: "burnRoomToday" })) as bigint;
+    if (room === 0n) return 0n;
     const fromBlock = await c.pub.getBlockNumber();
     const batchId = keccak256(toHex(`burn:${randomBytes(16).toString("hex")}`));
     b = await db.tx(async (q) => {
       const { rows } = await q.query(
-        `UPDATE ledger SET burn_batch = $1 WHERE kind = 'settle' AND burn_batch IS NULL AND burn_units > 0 RETURNING burn_units`,
-        [batchId],
+        `UPDATE ledger SET burn_batch = $1 WHERE id IN (
+           SELECT id FROM (
+             SELECT id, SUM(burn_units) OVER (ORDER BY id) AS upto FROM ledger
+             WHERE kind = 'settle' AND burn_batch IS NULL AND burn_units > 0
+           ) t WHERE upto <= $2
+         ) RETURNING burn_units`,
+        [batchId, room.toString()],
       );
       const units = rows.reduce((s, r) => s + big(r.burn_units), 0n);
       if (units === 0n) return undefined;

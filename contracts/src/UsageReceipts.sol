@@ -76,4 +76,11 @@ contract UsageReceipts is Ownable2Step {
     function receiptLeaf(Receipt calldata r) public pure returns (bytes32) {
         return keccak256(bytes.concat(keccak256(abi.encode(r.jobId, r.account, r.model, r.units, r.costMicroUsd, r.finishedAt))));
     }
+
+    error RenounceDisabled();
+
+    /// @dev Without an owner the operator could never be replaced again.
+    function renounceOwnership() public pure override {
+        revert RenounceDisabled();
+    }
 }

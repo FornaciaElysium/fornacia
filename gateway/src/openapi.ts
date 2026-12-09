@@ -52,6 +52,8 @@ export function openApi(origin: string) {
       "/v1/auth/nonce": { post: { summary: "Sign-In with Ethereum: get a nonce", responses: { 200: json(obj) } } },
       "/v1/auth/verify": { post: { summary: "Sign-In with Ethereum: exchange the signed message for a session token", requestBody: { required: true, content: { "application/json": { schema: { type: "object", required: ["message", "signature"], properties: { message: { type: "string" }, signature: { type: "string" } } } } } }, responses: { 200: json(obj), 401: err } } },
       "/v1/me": { get: { summary: "Balance, tier and deposit account", security: secured, responses: { 200: json(obj), 401: err } } },
+      "/v1/auth/logout": { post: { summary: "End this session on the server (session only)", security: secured, responses: { 204: { description: "Signed out" }, 401: err } } },
+      "/v1/auth/logout-all": { post: { summary: "End every session of this wallet on every device (session only); API keys stay", security: secured, responses: { 200: json(obj), 401: err } } },
       "/v1/keys": {
         get: { summary: "API keys (wallet session only)", security: secured, responses: { 200: json(obj) } },
         post: { summary: "Create an API key (wallet session only); shown once", security: secured, requestBody: { content: { "application/json": { schema: { type: "object", properties: { label: { type: "string" }, dailyCapUsd: { type: "number" } } } } } }, responses: { 201: json(obj) } },

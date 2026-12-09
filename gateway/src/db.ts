@@ -37,7 +37,9 @@ async function pgliteDb(url: string): Promise<Db> {
 }
 
 function pgDb(url: string): Db {
-  const pool = new pg.Pool({ connectionString: url });
+  // A stuck query must not hold row locks (and a pool slot) forever: the server cancels any
+  // statement after 30 s, and ends a session idle inside an open transaction after 60 s.
+  const pool = new pg.Pool({ connectionString: url, statement_timeout: 30_000, idle_in_transaction_session_timeout: 60_000 });
   // An idle client that loses its connection (database restart, network blip) emits 'error' on the
   // pool; without a listener Node treats it as uncaught and the whole gateway exits.
   pool.on("error", (e) => console.error("[db] idle client error:", e.message));

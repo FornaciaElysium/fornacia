@@ -113,5 +113,9 @@ contract Deploy is Script {
         credits.configureAsset(address(0), ComputeCredits.AssetConfig(true, 0.01 ether, 0, 50 ether)); // HYPE
         credits.configureAsset(c.token, ComputeCredits.AssetConfig(true, 1 ether, 0, 0)); // project token
         if (c.usdc != address(0)) credits.configureAsset(c.usdc, ComputeCredits.AssetConfig(true, 1e6, 0, 2_000e6));
+        // A stolen operator key can burn at most 1% of the supply per day before the owner replaces it.
+        uint256 burnCap = IERC20(c.token).totalSupply() / 100;
+        require(burnCap > 0, "token supply too small for a burn cap"); // 0 would mean no limit
+        credits.setDailyBurnCap(burnCap);
     }
 }
