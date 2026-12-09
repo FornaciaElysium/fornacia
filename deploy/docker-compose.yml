@@ -75,6 +75,13 @@ services:
       traefik.http.middlewares.elysium-gpu-web-canonical.redirectregex.regex: "^https?://[^/]+/(.*)"
       traefik.http.middlewares.elysium-gpu-web-canonical.redirectregex.replacement: "https://${WEB_HOST:-fornacia.com}/$${1}"
       traefik.http.middlewares.elysium-gpu-web-canonical.redirectregex.permanent: "true"
+      # Plain http on any of the project's hosts moves to https on the same host
+      traefik.http.routers.elysium-gpu-http.entrypoints: http
+      traefik.http.routers.elysium-gpu-http.rule: Host(`${WEB_HOST:-fornacia.com}`) || Host(`www.${WEB_HOST:-fornacia.com}`) || Host(`${API_HOST:-api.fornacia.com}`)
+      traefik.http.routers.elysium-gpu-http.middlewares: elysium-gpu-https
+      traefik.http.routers.elysium-gpu-http.service: elysium-gpu-web
+      traefik.http.middlewares.elysium-gpu-https.redirectscheme.scheme: https
+      traefik.http.middlewares.elysium-gpu-https.redirectscheme.permanent: "true"
       traefik.http.services.elysium-gpu-web.loadbalancer.server.port: "8080"
     mem_limit: 128m
     cpus: 0.5

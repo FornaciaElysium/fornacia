@@ -42,3 +42,7 @@ Found a vulnerability? Please report it privately to [@fornacia on X](https://x.
 ## $FORN
 
 $FORN is a utility token for paying for compute on Fornacia. It is not an investment, and nothing in this repository is financial advice or a promise of value. See the [terms](https://fornacia.com/terms).
+
+## License
+
+[MIT](LICENSE)
